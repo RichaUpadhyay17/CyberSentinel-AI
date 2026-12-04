@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Upload CSV | CyberSentinel AI{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <p class="section-label">New analysis</p>
+  <h1>Analyze login activity</h1>
+  <p>Upload a login export to investigate unusual activity using rolling-window rules and an Isolation Forest model.</p>
+</header>
+{% if errors %}
+  <section class="notice error" role="alert" aria-labelledby="validation-heading">
+    <h2 id="validation-heading">The upload could not be analyzed</h2>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </section>
+{% endif %}
+<div class="upload-grid">
+  <section class="card" aria-labelledby="upload-heading">
+    <h2 id="upload-heading">Login records</h2>
+    <form method="post" enctype="multipart/form-data" data-upload>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="file-box">
+        <svg class="upload-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
+        <label for="file">Choose a CSV file</label>
+        <input type="file" id="file" name="file" accept=".csv,text/csv" aria-describedby="file-limits" required>
+        <small id="file-limits">UTF-8 CSV · Up to 10 MB and 50,000 records</small>
+      </div>
+      <details class="rules">
+        <summary>Configure detection rules</summary>
+        <div class="rule-fields">
+          <label>Rolling window (minutes)<input type="number" name="window_minutes" min="1" max="1440" value="{{ settings.window_minutes }}" required></label>
+          <label>Failed attempts per IP<input type="number" name="ip_failures" min="1" max="50000" value="{{ settings.ip_failures }}" required></label>
+          <label>Distinct usernames per IP<input type="number" name="distinct_usernames" min="1" max="50000" value="{{ settings.distinct_usernames }}" required></label>
+          <label>Prior failures for a user and IP<input type="number" name="prior_pair_failures" min="1" max="50000" value="{{ settings.prior_pair_failures }}" required></label>
+        </div>
+      </details>
+      <div class="form-footer">
+        <button class="button primary" type="submit">Run analysis</button>
+        <p class="muted" data-progress role="status"></p>
+      </div>
+    </form>
+  </section>
+  <div class="stack">
+    <section class="card">
+      <h2>CSV format</h2>
+      <p>Keep these four columns in your export. Status accepts <code>success</code> or <code>failed</code>, regardless of case.</p>
+      <p class="columns"><code>timestamp</code><code>username</code><code>ip_address</code><code>status</code></p>
+      <p>Use ISO 8601 date and time. Timestamps without an offset are treated as UTC. Offset timestamps are converted to UTC.</p>
+      <div class="actions sample-actions">
+        <a class="button secondary" href="{{ url_for('sample', kind='normal') }}">Normal sample</a>
+        <a class="button secondary" href="{{ url_for('sample', kind='suspicious') }}">Suspicious sample</a>
+      </div>
+    </section>
+    <section class="notice">
+      <h2>Detection model</h2>
+      {% if model_ready %}
+        <p>The local Isolation Forest model uses synthetic demonstration data. An alert is a prompt for investigation.</p>
+      {% else %}
+        <p>Rules are available now. To enable anomaly scores, run <code>python -m scripts.train_model</code> from the project folder, then upload again.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

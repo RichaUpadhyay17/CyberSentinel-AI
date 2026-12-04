@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Page unavailable | CyberSentinel AI{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Page unavailable</h1><p>Check the link or open an analysis from your history.</p></div>
+<a class="button primary" href="{{ url_for('history') }}">View analysis history</a>
+{% endblock %}

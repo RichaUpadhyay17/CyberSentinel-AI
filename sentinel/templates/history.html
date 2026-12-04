@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Analysis history | CyberSentinel AI{% endblock %}
+{% block content %}
+<header class="page-heading with-actions">
+  <div><p class="section-label">Workspace</p><h1>Analysis history</h1><p>Reopen a saved analysis and download its reports.</p></div>
+  <a class="button primary" href="{{ url_for('upload') }}">New analysis</a>
+</header>
+<section class="card" aria-label="Saved analyses">
+  {% if analyses %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable saved analyses table">
+      <table>
+        <thead><tr><th scope="col">File</th><th scope="col">Analyzed (UTC)</th><th scope="col">Events</th><th scope="col">Flagged</th><th scope="col">Model version</th></tr></thead>
+        <tbody>{% for analysis in analyses %}
+          <tr><td class="break"><a class="text-link" href="{{ url_for('dashboard', analysis_id=analysis.id) }}">{{ analysis.filename }}</a></td>
+            <td>{{ analysis.created_at | replace('T', ' ') | replace('+00:00', '') }}</td><td>{{ analysis.total }}</td><td>{{ analysis.suspicious }}</td><td>{{ analysis.model_version or 'Rules only' }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty"><h2>No analyses yet</h2><p>Upload a login CSV to create your first analysis.</p><a class="button primary" href="{{ url_for('upload') }}">Upload CSV</a></div>
+  {% endif %}
+</section>
+{% endblock %}

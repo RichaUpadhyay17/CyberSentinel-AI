@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CyberSentinel AI{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script defer src="{{ url_for('static', filename='interface.js') }}"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a href="#main" class="skip">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{ url_for('upload') }}">
+        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+        <span>CyberSentinel <strong>AI</strong><small>Login analysis</small></span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="{{ url_for('upload') }}"{% if request.endpoint == 'upload' %} aria-current="page"{% endif %}>Upload CSV</a>
+        {% if analysis %}
+          <a href="{{ url_for('dashboard', analysis_id=analysis['id']) }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
+          <a href="{{ url_for('events_view', analysis_id=analysis['id']) }}"{% if request.endpoint == 'events_view' %} aria-current="page"{% endif %}>Events &amp; alerts</a>
+        {% endif %}
+        <a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>Analysis history</a>
+        <a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>Methodology</a>
+      </nav>
+      <div class="sidebar-foot">Local workspace <span>All times in UTC</span></div>
+    </aside>
+    <main class="main" id="main">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

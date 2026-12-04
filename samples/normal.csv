@@ -1,0 +1,6 @@
+timestamp,username,ip_address,status
+2025-01-06T09:00:00Z,alice,192.0.2.11,success
+2025-01-06T09:02:00Z,bob,192.0.2.12,SUCCESS
+2025-01-06 09:04:00,alice,192.0.2.11,failed
+2025-01-06T09:05:15Z,alice,192.0.2.11,success
+2025-01-06T14:40:00+05:30,carol,2001:db8::3,success

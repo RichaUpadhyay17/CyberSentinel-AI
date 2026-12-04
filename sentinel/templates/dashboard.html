@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | CyberSentinel AI{% endblock %}
+{% block head %}
+<script defer src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='charts.js') }}"></script>
+{% endblock %}
+{% block content %}
+<header class="page-heading with-actions">
+  <div>
+    <p class="section-label">Analysis {{ analysis.id }} · Complete</p>
+    <h1>Analysis dashboard</h1>
+    <p class="break">{{ analysis.filename }}</p>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="{{ url_for('report', analysis_id=analysis.id, kind='all') }}">All events CSV</a>
+    <a class="button secondary" href="{{ url_for('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a>
+    <a class="button primary" href="{{ url_for('events_view', analysis_id=analysis.id) }}">View alerts</a>
+  </div>
+</header>
+<dl class="metrics">
+  {% for key, label in [('total', 'Total events'), ('successful', 'Successful logins'), ('failed', 'Failed logins'), ('suspicious', 'Unique flagged events'), ('rules', 'Rule-flagged events'), ('ml', 'ML-flagged events')] %}
+    <div class="card metric{% if key == 'suspicious' %} highlight{% endif %}"><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ "{:,}".format(totals[key]) }}</dd></div>
+  {% endfor %}
+</dl>
+<div class="chart-grid" id="chart-data" data-charts='{{ charts | tojson }}'>
+  <section class="card activity">
+    <h2>Login activity</h2>
+    <p class="muted">UTC bucket starts · {{ bucket_seconds }} seconds per bucket</p>
+    <div class="chart-frame"><canvas id="activity-chart" aria-label="Login event counts over time" role="img"></canvas></div>
+    <details><summary>View activity data</summary>
+      <ul class="data-list">{% for bucket in timeline %}<li><span>{{ bucket.label }} UTC</span><strong>{{ bucket.total }}</strong></li>{% endfor %}</ul>
+    </details>
+  </section>
+  <section class="card outcomes">
+    <h2>Login outcomes</h2>
+    <div class="chart-frame"><canvas id="outcome-chart" aria-label="Successful and failed login counts" role="img"></canvas></div>
+    <ul class="data-list"><li><span>Successful</span><strong>{{ totals.successful }}</strong></li><li><span>Failed</span><strong>{{ totals.failed }}</strong></li></ul>
+  </section>
+  <section class="card ip-card">
+    <h2>Most frequently flagged IPs</h2>
+    {% if ips %}
+      <div class="chart-frame"><canvas id="ip-chart" aria-label="Flagged events by IP address" role="img"></canvas></div>
+      <details><summary>View IP counts</summary><ul class="data-list">{% for ip in ips %}<li><span>{{ ip.ip_address }}</span><strong>{{ ip.total }}</strong></li>{% endfor %}</ul></details>
+    {% else %}
+      <p class="muted">No IP addresses had flagged events in this analysis.</p>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Detection settings</h2>
+    {% if analysis.model_version %}
+      <p>Isolation Forest trained on synthetic demonstration data.</p>
+      <p class="break"><code>{{ analysis.model_version }}</code></p>
+    {% else %}
+      <p class="model-warning">{{ analysis.model_message }}</p>
+    {% endif %}
+    <ul class="data-list">
+      <li><span>Rule window</span><strong>{{ settings.window_minutes }} min</strong></li>
+      <li><span>Failures per IP</span><strong>{{ settings.ip_failures }}</strong></li>
+      <li><span>Distinct usernames per IP</span><strong>{{ settings.distinct_usernames }}</strong></li>
+      <li><span>Prior failures for a user and IP</span><strong>{{ settings.prior_pair_failures }}</strong></li>
+    </ul>
+  </section>
+</div>
+<p class="muted footnote">Unique flagged events count each affected CSV row once. Rule and ML totals can overlap.</p>
+{% endblock %}

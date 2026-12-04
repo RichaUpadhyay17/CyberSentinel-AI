@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Methodology | CyberSentinel AI{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <p class="section-label">Methodology</p><h1>How detection works</h1><p>CyberSentinel analyzes a snapshot of login records stored locally. Analysts review alerts and decide whether to investigate.</p>
+</header>
+<div class="method-grid">
+  <section class="card"><h2>Prepare the records</h2>
+    <p>The app validates the whole CSV before storing an analysis. Records are normalized to UTC and sorted by timestamp, then by original CSV row. The source row is the physical line where a record begins, with the header at row 1.</p>
+    <p>Timezone-free timestamps are treated as UTC. Usernames are case-sensitive, and IPv4 and IPv6 addresses are normalized.</p>
+  </section>
+  <section class="card"><h2>Apply rolling rules</h2>
+    <ul class="method-list">
+      <li><strong>Repeated IP failures.</strong> A failed event at or above five IP failures.</li>
+      <li><strong>Multiple usernames.</strong> An event from an IP attempting five or more distinct usernames.</li>
+      <li><strong>Success after failures.</strong> A success after five or more earlier failures for the same username and IP.</li>
+    </ul>
+    <p>The default five-minute window includes both the cutoff and current time. Ties follow CSV row order, so later rows at the same timestamp are excluded. The first two rules include the current row in their counts. Rules flag threshold events and later qualifying events.</p>
+  </section>
+  <section class="card"><h2>Score unusual patterns</h2>
+    <p>Isolation Forest compares attempts per IP, failures per IP, distinct usernames per IP, and UTC login hour to a synthetic demonstration baseline. Its feature window stays at five minutes regardless of rule settings.</p>
+    <p>The anomaly score is the model’s decision function. Lower scores are more unusual. A score below zero is flagged for review. Feature values describe the event context and cannot establish why the model flagged a specific row or whether an attack occurred.</p>
+  </section>
+  <section class="card"><h2>Review and export</h2>
+    <p>Each uploaded CSV creates one self-contained analysis in SQLite. Several rules or an ML flag can apply to a single row. The dashboard counts that row once in the unique flagged total and keeps all reasons in the event view and exports.</p>
+    <p>The model is trained separately. Running <code>python -m scripts.train_model</code> creates the versioned artifact used by future uploads.</p>
+  </section>
+</div>
+{% endblock %}
