@@ -1,0 +1,22 @@
+<div class="rule-fields">
+  <div class="rule-window">
+    <label>Rolling window (minutes)<input type="number" name="window_minutes" min="1" max="{{ rule_limits.window_minutes }}" value="{{ settings.window_minutes }}" required aria-describedby="rule-window-help"></label>
+    <small class="muted" id="rule-window-help">How far back each rule looks from the current login attempt.</small>
+  </div>
+  {% set descriptions = {
+    'repeated_ip_enabled': 'Flags a failed login when failures from the same IP reach this threshold.',
+    'multiple_users_enabled': 'Flags attempts from an IP that has reached this many distinct usernames.',
+    'success_after_failures_enabled': 'Flags a successful login after this many earlier failures for the same username and IP.'
+  } %}
+  {% for switch, threshold, name, label in rules %}
+    <fieldset class="rule-group">
+      <legend>{{ name }}</legend>
+      <p class="muted">{{ descriptions[switch] }}</p>
+      <label>{{ label }}<input type="number" name="{{ threshold }}" min="1" max="{{ rule_limits[threshold] }}" value="{{ settings[threshold] }}" required></label>
+      <label>Rule state<select name="{{ switch }}">
+        <option value="1"{% if settings[switch] in (true, '1') %} selected{% endif %}>Enabled</option>
+        <option value="0"{% if settings[switch] in (false, '0') %} selected{% endif %}>Disabled</option>
+      </select></label>
+    </fieldset>
+  {% endfor %}
+</div>

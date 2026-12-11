@@ -1,0 +1,32 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_filters.html" import field, results %}
+{% set title = 'Audit history' %}
+{% set description = 'Review account changes, alert reviews and analysis deletions recorded by the admin panel.' %}
+{% block admin_content %}
+<section class="card" aria-label="Audit records">
+  <form class="admin-filters" method="get">
+    {{ field('q', 'Actor, action or target ID', filters.q) }}
+    <button class="button primary" type="submit">Search audit history</button>
+  </form>
+  {{ results(count, 'entries', filters) }}
+  {% if records %}
+    <p class="table-hint table-hint-admin">Scroll the table to see more columns.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Audit history table">
+      <table class="admin-records-table">
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th></tr></thead>
+        <tbody>
+          {% for row in records %}
+            <tr>
+              <td><time datetime="{{ row.created_at }}">{{ row.created_at[:19] | replace('T', ' ') }}</time></td>
+              <td>{{ row.actor }}</td><td>{{ row.action }}</td><td>{{ row.target_type }} {{ row.target_id }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty">No audit entries found.</p>
+  {% endif %}
+  {% include "admin/pagination.html" %}
+</section>
+{% endblock %}

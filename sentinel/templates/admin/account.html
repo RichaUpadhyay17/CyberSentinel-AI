@@ -1,0 +1,35 @@
+{% extends "admin/layout.html" %}
+{% set title = account.username %}
+{% block actions %}<a class="button secondary" href="{{ url_for('admin.accounts') }}">All accounts</a>{% endblock %}
+{% block admin_content %}
+<div class="stack">
+  <section class="card">
+    <h2>Account details</h2>
+    <dl class="history-counts">
+      <div><dt>Account ID</dt><dd>{{ account.id }}</dd></div>
+      <div><dt>Role</dt><dd>{{ 'Administrator' if account.is_admin else 'Regular user' }}</dd></div>
+      <div><dt>Status</dt><dd>{{ 'Active' if account.is_active else 'Deactivated' }}</dd></div>
+      <div><dt>Analyses</dt><dd>{{ count }}</dd></div>
+    </dl>
+    {% if can_remove %}
+      <div class="actions footnote">
+        {% if not sole_admin %}
+          <a class="button secondary" href="{{ url_for('admin.role', account_id=account.id) }}">{{ 'Revoke admin access' if account.is_admin else 'Grant admin access' }}</a>
+        {% endif %}
+        <a class="button secondary" href="{{ url_for('admin.status', account_id=account.id) }}">{{ 'Deactivate account' if account.is_active else 'Activate account' }}</a>
+      </div>
+    {% else %}
+      {% if sole_admin %}
+        <p class="footnote">The sole administrator must stay active and retain administrator access.</p>
+      {% else %}
+        <p class="footnote">This is the last active administrator. Another active administrator is required before changing this role or status.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2 class="recent-heading">Analysis history</h2>
+    {% include "admin/analysis_table.html" %}
+    {% include "admin/pagination.html" %}
+  </section>
+</div>
+{% endblock %}

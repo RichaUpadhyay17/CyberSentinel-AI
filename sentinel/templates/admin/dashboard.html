@@ -1,0 +1,63 @@
+{% extends "admin/layout.html" %}
+{% set title = 'Admin dashboard' %}
+{% set description = 'Monitor workspace activity, uploaded analyses and flagged login events.' %}
+{% block head %}
+  <script defer src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='admin-charts.js') }}"></script>
+{% endblock %}
+{% block admin_content %}
+<dl class="metrics dashboard-metrics">
+  {% for key, label, tone in [
+    ('accounts', 'Users', ''), ('admins', 'Active administrators', ''), ('uploads', 'Accepted uploads', ''),
+    ('analyses', 'Analyses', ''), ('events', 'Login events', ''), ('failed', 'Failed logins', 'failed'),
+    ('flagged', 'Detected threats', 'flagged')
+  ] %}
+    <div class="card metric {{ tone }}"><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ "{:,}".format(totals[key]) }}</dd></div>
+  {% endfor %}
+</dl>
+<p class="review-note">Each accepted upload has one analysis. Detected threats count unique flagged events and require review.</p>
+<div class="stack">
+  <div class="method-grid" id="admin-charts"
+       data-charts="{{ {'activity': activity, 'breakdown': breakdown} | tojson | forceescape }}">
+    <section class="card" aria-labelledby="activity-title">
+      <h2 id="activity-title">Uploads over the last 30 days</h2>
+      {% if activity | sum(attribute='total') %}
+        <div class="chart-frame" hidden><canvas id="admin-activity" aria-hidden="true"></canvas></div>
+        <details class="footnote">
+          <summary>Daily counts (UTC)</summary>
+          <ul class="data-list">{% for point in activity %}<li><time datetime="{{ point.day }}">{{ point.day }}</time><strong>{{ point.total }}</strong></li>{% endfor %}</ul>
+        </details>
+      {% else %}
+        <p>No uploads in the last 30 days.</p>
+      {% endif %}
+    </section>
+    <section class="card" aria-labelledby="detections-title">
+      <h2 id="detections-title">Detection breakdown</h2>
+      {% if totals.flagged %}
+        <div class="chart-frame" hidden><canvas id="admin-detections" aria-hidden="true"></canvas></div>
+        <ul class="data-list">
+          <li><span>Rules only</span><strong>{{ "{:,}".format(breakdown.rule_only) }}</strong></li>
+          <li><span>ML only</span><strong>{{ "{:,}".format(breakdown.ml_only) }}</strong></li>
+          <li><span>Rules + ML</span><strong>{{ "{:,}".format(breakdown.combined) }}</strong></li>
+        </ul>
+      {% else %}
+        <p>No flagged events to chart.</p>
+      {% endif %}
+    </section>
+  </div>
+  <section class="card" aria-labelledby="recent-alerts">
+    <div class="with-actions recent-heading">
+      <h2 id="recent-alerts">Recent alerts</h2>
+      <a href="{{ url_for('admin.alerts') }}">View all alerts</a>
+    </div>
+    {% include "admin/alert_table.html" %}
+  </section>
+  <section class="card" aria-labelledby="recent-analyses">
+    <div class="with-actions recent-heading">
+      <h2 id="recent-analyses">Recent analyses</h2>
+      <a href="{{ url_for('admin.analyses') }}">View all analyses</a>
+    </div>
+    {% include "admin/analysis_table.html" %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "admin/layout.html" %}
+{% set title = {400: 'Check your submission', 403: 'Access denied', 404: 'Record unavailable', 409: 'Change already applied'}[error.code] %}
+{% block admin_content %}
+<p class="notice error" role="alert">{{ 'The requested record could not be found.' if error.code == 404 else error.description }}</p>
+<a class="button secondary" href="{{ url_for('admin.index' if g.admin_authorized else 'admin.login') }}">
+  {{ 'Back to admin dashboard' if g.admin_authorized else 'Administrator login' }}
+</a>
+{% endblock %}

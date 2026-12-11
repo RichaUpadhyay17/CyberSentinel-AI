@@ -1,0 +1,18 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_filters.html" import field, select, dates, results %}
+{% set title = 'Reports' if reports else 'Analyses' %}
+{% set description = 'View PDFs and download reports from stored analyses across all accounts.' if reports else 'Find uploaded analyses by owner, analysis date or detection method.' %}
+{% block admin_content %}
+<section class="card" aria-label="{{ title }}">
+  <form class="admin-filters" method="get">
+    {{ field('q', 'File, owner or analysis ID', filters.q) }}
+    {{ field('owner', 'Account username (exact)', filters.owner) }}
+    {{ select('flags', 'Detection', filters.flags, choices) }}
+    {{ dates(filters) }}
+    <button class="button primary" type="submit">Apply filters</button>
+  </form>
+  {{ results(count, 'analyses', filters) }}
+  {% include "admin/analysis_table.html" %}
+  {% include "admin/pagination.html" %}
+</section>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% if records %}
+  <p class="table-hint table-hint-admin">Scroll the table to see more columns.</p>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Analyses table">
+    <table class="admin-records-table">
+      <thead><tr><th scope="col">File</th><th scope="col">Owner</th><th scope="col">Analyzed (UTC)</th><th scope="col">Events</th><th scope="col">Flagged</th>{% if reports %}<th scope="col">Reports</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for row in records %}
+        <tr>
+          <td class="break"><a href="{{ url_for('admin.dashboard', analysis_id=row.id) }}">{{ row.filename }}</a> <span class="muted">#{{ row.id }}</span></td>
+          <td class="break">{% if row.owner_id %}<a href="{{ url_for('admin.account_detail', account_id=row.owner_id) }}">{{ row.username }}</a>{% else %}Unassigned{% endif %}</td>
+          <td><time datetime="{{ row.created_at }}">{{ row.created_at | replace('T', ' ') | replace('+00:00', '') }}</time></td>
+          <td>{{ "{:,}".format(row.total) }}</td><td>{{ "{:,}".format(row.flagged) }}</td>
+          {% if reports %}
+            <td><ul class="admin-report-links">
+              <li><a href="{{ url_for('admin.preview_report', analysis_id=row.id) }}">View PDF</a></li>
+              <li><a href="{{ url_for('admin.pdf_report', analysis_id=row.id) }}">Download PDF</a></li>
+              <li><a href="{{ url_for('admin.report', analysis_id=row.id, kind='all') }}">All events CSV</a></li>
+              <li><a href="{{ url_for('admin.report', analysis_id=row.id, kind='suspicious') }}">Flagged CSV</a></li>
+            </ul></td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="empty">{{ 'No reports found.' if reports else 'No analyses found.' }}</p>
+{% endif %}

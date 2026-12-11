@@ -1,0 +1,72 @@
+{% extends "auth_base.html" %}
+{% set registering = request.endpoint == 'register' %}
+{% set admin_login = request.endpoint == 'admin.login' %}
+{% set heading = 'Create your account' if registering else 'Administrator login' if admin_login else 'Log in' %}
+{% set errors = field_errors | default({}) %}
+{% block title %}{{ 'Register' if registering else heading }} | CyberSentinel AI{% endblock %}
+
+{% macro field_feedback(id, issue, hint='') -%}
+  {% if issue or hint %} aria-describedby="{{ id ~ '-error' if issue }}{{ ' ' if issue and hint }}{{ id ~ '-hint' if hint }}"{% endif %}
+  {% if issue %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+
+{% macro field_messages(id, issue, hint='') -%}
+  {% if hint %}<p class="auth-hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  {% if issue %}<p class="auth-field-error" id="{{ id }}-error">{{ issue }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro password_field(id, name, label, hint='') -%}
+  {% set issue = errors.get(name) %}
+  {% set toggle_label = 'password confirmation' if name == 'confirm_password' else 'password' %}
+  <div class="auth-field">
+    <label for="{{ id }}">{{ label }}</label>
+    <div class="password-control">
+      <input type="password" id="{{ id }}" name="{{ name }}" maxlength="128" autocapitalize="none" spellcheck="false" required
+             autocomplete="{{ 'new-password' if registering else 'current-password' }}"
+             {% if registering %}minlength="12"{% endif %}{{ field_feedback(id, issue, hint) }}>
+      <button type="button" class="password-toggle" data-password-toggle aria-controls="{{ id }}"
+              aria-label="Show {{ toggle_label }}" data-label="{{ toggle_label }}" hidden>Show</button>
+    </div>
+    {{ field_messages(id, issue, hint) }}
+  </div>
+{%- endmacro %}
+
+{% block auth_card %}
+<section class="auth-card" aria-labelledby="auth-heading">
+  <header>
+    <h1 id="auth-heading">{{ heading }}</h1>
+    <p>{{ 'Start analysing login activity with CyberSentinel AI.' if registering else 'Sign in to manage accounts, analyses and alert investigations.' if admin_login else 'Access your security analyses and review alerts.' }}</p>
+  </header>
+  {% if admin_login %}
+    {% for message in get_flashed_messages() %}<p class="notice success-notice footnote" role="status">{{ message }}</p>{% endfor %}
+  {% endif %}
+  <form method="post" action="{{ url_for(request.endpoint) }}" class="auth-form" data-auth-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if error %}<p class="auth-error" role="alert" tabindex="-1" data-auth-error>{{ error }}</p>{% endif %}
+    {% set username_hint = '3 to 32 letters, numbers, dots, hyphens, or underscores.' if registering else '' %}
+    {% set username_issue = errors.get('username') %}
+    <div class="auth-field">
+      <label for="account-username">Username</label>
+      <input id="account-username" name="username" autocomplete="username" maxlength="32"
+             autocapitalize="none" spellcheck="false" value="{{ username | default('') }}" required
+             {% if registering %}minlength="3"{% endif %}{{ field_feedback('account-username', username_issue, username_hint) }}>
+      {{ field_messages('account-username', username_issue, username_hint) }}
+    </div>
+    {{ password_field('account-password', 'password', 'Password', 'Use 12 to 128 characters.' if registering else '') }}
+    {% if registering %}
+      {{ password_field('confirm-password', 'confirm_password', 'Confirm password') }}
+    {% endif %}
+    <button type="submit" class="button auth-submit" data-pending-label="{{ 'Creating account…' if registering else 'Logging in…' }}">
+      {{ 'Create account' if registering else 'Log in' }}
+    </button>
+    <span class="sr-only" role="status" data-auth-status></span>
+  </form>
+  {% if registering %}
+  <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+  {% elif admin_login %}
+  <p class="auth-switch"><a href="{{ url_for('index') }}">Back to the workspace</a></p>
+  {% else %}
+  <p class="auth-switch">New to CyberSentinel AI? <a href="{{ url_for('register') }}">Register</a></p>
+  {% endif %}
+</section>
+{% endblock %}

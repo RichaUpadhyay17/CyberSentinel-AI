@@ -1,0 +1,8 @@
+{% if pages > 1 %}
+  <nav class="pagination" aria-label="Results pages">
+    {% set query = dict(request.view_args, **filters) %}
+    {% if page > 1 %}<a class="button secondary" href="{{ url_for(request.endpoint, page=page-1, **query) }}">Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="button secondary" href="{{ url_for(request.endpoint, page=page+1, **query) }}">Next</a>{% endif %}
+  </nav>
+{% endif %}

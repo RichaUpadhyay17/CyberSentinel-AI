@@ -1,65 +1,163 @@
 {% extends "base.html" %}
+{% from "_event_details.html" import entity_link, investigation_badge, expandable_reasons %}
 {% block title %}Dashboard | CyberSentinel AI{% endblock %}
+{% block main_class %}workspace-page dashboard-page{% endblock %}
 {% block head %}
 <script defer src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
 <script defer src="{{ url_for('static', filename='charts.js') }}"></script>
 {% endblock %}
 {% block content %}
-<header class="page-heading with-actions">
-  <div>
-    <p class="section-label">Analysis {{ analysis.id }} · Complete</p>
-    <h1>Analysis dashboard</h1>
-    <p class="break">{{ analysis.filename }}</p>
+<header class="page-heading">
+  <div class="with-actions dashboard-heading">
+    <div>
+      <p class="section-label">Analysis {{ analysis.id }}</p>
+      <h1>Analysis dashboard</h1>
+    </div>
+    <div class="actions">
+      {% if request.blueprint == 'admin' %}
+        {% if analysis.original_available %}
+          <a class="button secondary" href="{{ url_for('admin.upload_csv', analysis_id=analysis.id) }}">Original CSV</a>
+        {% else %}
+          <a class="button secondary" href="{{ analysis_url('report', analysis_id=analysis.id, kind='all') }}">Export stored events CSV</a>
+        {% endif %}
+        <a class="button secondary" href="{{ url_for('admin.delete_analysis', analysis_id=analysis.id) }}">Delete analysis</a>
+      {% endif %}
+      {% if totals.suspicious %}
+        <a class="button primary" href="{{ analysis_url('events_view', analysis_id=analysis.id) }}">View alerts</a>
+      {% else %}
+        <a class="button primary" href="{{ analysis_url('events_view', analysis_id=analysis.id, detection='all') }}">View events</a>
+      {% endif %}
+      <details class="export-menu" data-export-menu>
+        <summary class="button secondary">Export report</summary>
+        <ul class="export-links">
+          <li><a href="{{ analysis_url('report', analysis_id=analysis.id, kind='all') }}">All events CSV</a></li>
+          <li><a href="{{ analysis_url('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a></li>
+          <li><a href="{{ analysis_url('pdf_report', analysis_id=analysis.id) }}">Download PDF</a></li>
+          {% if request.blueprint == 'admin' %}
+            <li><a href="{{ url_for('admin.preview_report', analysis_id=analysis.id) }}">View PDF</a></li>
+          {% endif %}
+        </ul>
+      </details>
+    </div>
   </div>
-  <div class="actions">
-    <a class="button secondary" href="{{ url_for('report', analysis_id=analysis.id, kind='all') }}">All events CSV</a>
-    <a class="button secondary" href="{{ url_for('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a>
-    <a class="button primary" href="{{ url_for('events_view', analysis_id=analysis.id) }}">View alerts</a>
-  </div>
+  <dl class="analysis-info">
+    <div><dt>File</dt><dd class="break">{{ analysis.filename }}</dd></div>
+    <div><dt>Analyzed (UTC)</dt><dd><time datetime="{{ analysis.created_at }}">{{ analysis.created_at | replace('T', ' ') | replace('+00:00', '') }}</time></dd></div>
+    <div class="analysis-range">
+      <dt>Log date range (UTC)</dt>
+      <dd>{% for timestamp in log_range %}{% if not loop.first %} to {% endif %}<time datetime="{{ timestamp.isoformat() }}">{{ timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</time>{% else %}Unavailable{% endfor %}</dd>
+    </div>
+  </dl>
 </header>
-<dl class="metrics">
-  {% for key, label in [('total', 'Total events'), ('successful', 'Successful logins'), ('failed', 'Failed logins'), ('suspicious', 'Unique flagged events'), ('rules', 'Rule-flagged events'), ('ml', 'ML-flagged events')] %}
-    <div class="card metric{% if key == 'suspicious' %} highlight{% endif %}"><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ "{:,}".format(totals[key]) }}</dd></div>
+
+<dl class="metrics dashboard-metrics">
+  {% for key, label, tone in [('total', 'Total events', ''), ('successful', 'Successful logins', 'success'), ('failed', 'Failed logins', 'failed'), ('suspicious', 'Unique flagged events', 'flagged')] %}
+    <div class="card metric {{ tone }}"><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ "{:,}".format(totals[key]) }}</dd></div>
   {% endfor %}
 </dl>
-<div class="chart-grid" id="chart-data" data-charts='{{ charts | tojson }}'>
-  <section class="card activity">
-    <h2>Login activity</h2>
-    <p class="muted">UTC bucket starts · {{ bucket_seconds }} seconds per bucket</p>
-    <div class="chart-frame"><canvas id="activity-chart" aria-label="Login event counts over time" role="img"></canvas></div>
-    <details><summary>View activity data</summary>
-      <ul class="data-list">{% for bucket in timeline %}<li><span>{{ bucket.label }} UTC</span><strong>{{ bucket.total }}</strong></li>{% endfor %}</ul>
-    </details>
-  </section>
-  <section class="card outcomes">
-    <h2>Login outcomes</h2>
-    <div class="chart-frame"><canvas id="outcome-chart" aria-label="Successful and failed login counts" role="img"></canvas></div>
-    <ul class="data-list"><li><span>Successful</span><strong>{{ totals.successful }}</strong></li><li><span>Failed</span><strong>{{ totals.failed }}</strong></li></ul>
-  </section>
-  <section class="card ip-card">
-    <h2>Most frequently flagged IPs</h2>
-    {% if ips %}
-      <div class="chart-frame"><canvas id="ip-chart" aria-label="Flagged events by IP address" role="img"></canvas></div>
-      <details><summary>View IP counts</summary><ul class="data-list">{% for ip in ips %}<li><span>{{ ip.ip_address }}</span><strong>{{ ip.total }}</strong></li>{% endfor %}</ul></details>
+
+<div class="stack" id="chart-data" data-charts='{{ charts | tojson }}'>
+  <div class="chart-grid">
+    <section class="card activity">
+      <h2>Login activity</h2>
+      <p class="muted">Login attempts every {{ interval }} · UTC</p>
+      {% if timeline %}
+        <div class="chart-frame" hidden><canvas id="activity-chart" aria-label="Login attempts by time interval in UTC" role="img"></canvas></div>
+        <details><summary>View activity data</summary>
+          <ul class="data-list">{% for bucket in timeline %}<li><span>{{ bucket.label }} UTC</span><strong>{{ bucket.total }}</strong></li>{% endfor %}</ul>
+        </details>
+        <p class="chart-caption">The chart groups attempts for display. Detection uses rolling windows.</p>
+      {% else %}<p>No login events were recorded for this analysis.</p>{% endif %}
+    </section>
+    <section class="card outcomes">
+      <h2>Login outcomes</h2>
+      {% if totals.total %}
+        <div class="chart-frame" hidden><canvas id="outcome-chart" aria-label="Successful and failed login counts" role="img"></canvas></div>
+        <ul class="data-list chart-legend">
+          <li><span class="legend-label success">Successful</span><strong>{{ "{:,}".format(totals.successful) }}</strong></li>
+          <li><span class="legend-label failed">Failed</span><strong>{{ "{:,}".format(totals.failed) }}</strong></li>
+        </ul>
+      {% else %}<p>No login outcomes to display.</p>{% endif %}
+    </section>
+  </div>
+
+  <div class="chart-grid">
+    <section class="card detection-summary" aria-labelledby="detection-heading">
+      <h2 id="detection-heading">Detection breakdown</h2>
+      <p>An event can be flagged by both methods. The unique flagged total counts each event once.</p>
+      <dl class="breakdown">
+        <div><dt>Rules only</dt><dd data-breakdown="rule_only">{{ "{:,}".format(totals.rule_only) }}</dd></div>
+        <div><dt>ML only</dt><dd data-breakdown="ml_only">{{ "{:,}".format(totals.ml_only) if ml_available else 'Unavailable' }}</dd></div>
+        <div><dt>Both methods</dt><dd data-breakdown="combined">{{ "{:,}".format(totals.combined) if ml_available else 'Unavailable' }}</dd></div>
+      </dl>
+      <dl class="method-totals">
+        <div><dt>Rule-flagged events</dt><dd data-metric="rules">{{ "{:,}".format(totals.rules) }}</dd></div>
+        <div><dt>ML-flagged events</dt><dd data-metric="ml">{{ "{:,}".format(totals.ml) if ml_available else 'Unavailable' }}</dd></div>
+      </dl>
+    </section>
+    <section class="card" aria-labelledby="model-heading">
+      <h2 id="model-heading">Detection model</h2>
+      <dl class="model-info">
+        <div><dt>Version</dt><dd class="break">{{ analysis.model_version or 'Unavailable' }}</dd></div>
+        <div><dt>Training data</dt><dd class="break">{{ analysis.model_training_data | capitalize if analysis.model_training_data else 'Unavailable' }}</dd></div>
+      </dl>
+      {% if not ml_available %}
+        <p class="model-warning">No ML scores were recorded. {{ analysis.model_message }}</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="recent-heading">
+    <div class="with-actions recent-heading">
+      <h2 id="recent-heading">Recent alerts</h2>
+      {% if recent %}<a class="text-link" href="{{ analysis_url('events_view', analysis_id=analysis.id) }}">View all alerts</a>{% endif %}
+    </div>
+    {% if recent %}<p class="review-note">Flags indicate activity that needs investigation. Confirm incidents using additional evidence.</p>{% endif %}
+    {% if recent %}
+      <p class="table-hint table-hint-recent">Scroll the table to see more columns.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Recent alerts table">
+        <table class="recent-table">
+          <thead>
+            <tr><th scope="col">Timestamp (UTC)</th><th scope="col">Username</th><th scope="col">IP address</th><th scope="col">Detection method</th><th scope="col">Investigation status</th><th scope="col">Reasons</th></tr>
+          </thead>
+          <tbody>
+            {% for event in recent %}
+              <tr>
+                <td><time datetime="{{ event.timestamp }}">{{ event.timestamp | replace('T', ' ') | replace('Z', '') }}</time></td>
+                <td class="break">{{ entity_link(event, 'username') }}</td>
+                <td class="break">{{ entity_link(event, 'ip') }}</td>
+                <td><span class="badge flagged">{{ detection_label(event) }}</span></td>
+                <td><a class="investigation-link" aria-label="Investigate CSV row {{ event.source_row }}" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position) }}">{{ investigation_badge(event.investigation_status) }}</a></td>
+                <td>{{ expandable_reasons(event) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% else %}
-      <p class="muted">No IP addresses had flagged events in this analysis.</p>
+      <p>No alerts were flagged in this analysis. <a href="{{ analysis_url('events_view', analysis_id=analysis.id, detection='all') }}">Review all login events</a>.</p>
     {% endif %}
   </section>
-  <section class="card">
-    <h2>Detection settings</h2>
-    {% if analysis.model_version %}
-      <p>Isolation Forest trained on synthetic demonstration data.</p>
-      <p class="break"><code>{{ analysis.model_version }}</code></p>
-    {% else %}
-      <p class="model-warning">{{ analysis.model_message }}</p>
-    {% endif %}
-    <ul class="data-list">
-      <li><span>Rule window</span><strong>{{ settings.window_minutes }} min</strong></li>
-      <li><span>Failures per IP</span><strong>{{ settings.ip_failures }}</strong></li>
-      <li><span>Distinct usernames per IP</span><strong>{{ settings.distinct_usernames }}</strong></li>
-      <li><span>Prior failures for a user and IP</span><strong>{{ settings.prior_pair_failures }}</strong></li>
-    </ul>
-  </section>
+
+  <div class="chart-grid">
+    <section class="card ip-card">
+      <h2>Most frequently flagged IPs</h2>
+      {% if ips %}
+        <div class="chart-frame" hidden><canvas id="ip-chart" aria-label="Flagged events by IP address" role="img"></canvas></div>
+        <details><summary>View IP counts</summary><ul class="data-list">{% for ip in ips %}<li><a class="break" href="{{ analysis_url('entity_view', analysis_id=analysis.id, kind='ip', value=ip.ip_address) }}">{{ ip.ip_address }}</a><strong>{{ ip.total }}</strong></li>{% endfor %}</ul></details>
+      {% else %}
+        <p>No IP addresses had flagged events in this analysis.</p>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>Detection settings</h2>
+      <ul class="data-list">
+        <li><span>Rolling rule window</span><strong>{{ settings.window_minutes }} min</strong></li>
+        {% for switch, threshold, name, label in rules %}
+          <li><span>{{ name }} · {{ label }}</span><strong>{{ settings[threshold] }} · {{ 'Enabled' if settings[switch] else 'Disabled' }}</strong></li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
 </div>
-<p class="muted footnote">Unique flagged events count each affected CSV row once. Rule and ML totals can overlap.</p>
 {% endblock %}

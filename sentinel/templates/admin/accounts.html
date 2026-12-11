@@ -1,0 +1,36 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_filters.html" import field, select, results %}
+{% set title = 'Accounts' %}
+{% set description = 'Review registered users, account status and administrator access.' %}
+{% block admin_content %}
+<section class="card" aria-label="Account records">
+  <form class="admin-filters" method="get">
+    {{ field('q', 'Username', filters.q) }}
+    {{ select('role', 'Role', filters.role, roles) }}
+    {{ select('state', 'Account status', filters.state, states) }}
+    <button class="button primary" type="submit">Apply filters</button>
+  </form>
+  {{ results(count, 'accounts', filters) }}
+  {% if records %}
+    <p class="table-hint table-hint-admin">Scroll the table to see more columns.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Accounts table">
+      <table class="admin-records-table">
+        <thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Analyses</th></tr></thead>
+        <tbody>
+        {% for row in records %}
+          <tr>
+            <td class="break"><a href="{{ url_for('admin.account_detail', account_id=row.id) }}">{{ row.username }}</a>{% if row.id == g.account.id %} <span class="muted">(you)</span>{% endif %}</td>
+            <td>{{ 'Administrator' if row.is_admin else 'Regular user' }}</td>
+            <td><span class="badge {{ 'success' if row.is_active else 'failed' }}">{{ 'Active' if row.is_active else 'Deactivated' }}</span></td>
+            <td>{{ "{:,}".format(row.analyses) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty">No accounts match these filters.</p>
+  {% endif %}
+  {% include "admin/pagination.html" %}
+</section>
+{% endblock %}

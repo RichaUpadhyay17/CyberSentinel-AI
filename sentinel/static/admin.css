@@ -1,0 +1,68 @@
+.admin-theme {
+  color-scheme: dark;
+  --bg: #101827;
+  --side: #111a2b;
+  --panel: #172236;
+  --surface: #1d2b43;
+  --line: #344561;
+  --control-border: #607795;
+  --ink: #eef4ff;
+  --muted: #aebfd8;
+  --accent: #72e3d0;
+  --accent-hover: #9cf1e2;
+  --accent-soft: #153940;
+  --accent-line: #33776f;
+  --indigo: #c4b8ff;
+  --indigo-soft: #292849;
+  --indigo-line: #4c477a;
+  --success: #8ee4b4;
+  --success-soft: #17362f;
+  --success-line: #346653;
+  --warning: #ffcd85;
+  --warning-soft: #3e3025;
+  --warning-line: #785630;
+  --flagged: #ffacc6;
+  --flagged-soft: #402a3b;
+  --flagged-line: #75455f;
+  --error: #ffafbd;
+  --error-soft: #402532;
+  --shadow: 0 2px 5px #080c1660;
+  --chart-line: #a99aff;
+  --chart-fill: #a99aff38;
+  --chart-success: #64d8bd;
+  --chart-failure: #f5b868;
+  --chart-flagged: #f48bb1;
+  background: linear-gradient(145deg, #191c34, var(--bg) 58%, #14252f);
+}
+
+.admin-theme .brand img,
+.admin-theme .auth-brand img { background: #e7efff; border-radius: 8px; padding: 7px 9px; }
+.admin-theme .primary, .admin-theme .danger { color: #101827; }
+.admin-theme .badge:not(.success, .failed, .flagged, .investigation-investigating,
+  .investigation-resolved, .investigation-false_positive) { background: var(--surface); }
+.admin-theme .admin-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.admin-theme .admin-records-table td:first-child { min-width: 8rem; }
+.admin-report-links { display: grid; gap: 5px 12px; grid-template-columns: repeat(2, max-content); list-style: none; margin: 0; padding: 0; }
+.admin-confirmation { position: static; width: min(100%, 38rem); margin: 0; color: var(--ink); }
+.admin-confirmation:modal { position: fixed; width: min(calc(100% - 32px), 38rem); margin: auto; }
+.admin-confirmation::backdrop { background: #080e1bc9; }
+.admin-theme .chart-frame { height: clamp(175px, 23vw, 240px); }
+.admin-theme .auth-shell {
+  --auth-bg: var(--bg);
+  --auth-card: var(--panel);
+  --auth-ink: var(--ink);
+  --auth-muted: var(--muted);
+  --auth-primary: var(--indigo);
+  --auth-teal: var(--accent);
+  --auth-teal-soft: var(--accent-soft);
+  --auth-lavender: var(--indigo-soft);
+  --auth-line: var(--line);
+  --auth-error: var(--error);
+}
+.admin-theme .auth-error { background: var(--error-soft); border-color: var(--flagged-line); }
+.admin-theme .auth-submit:hover:enabled { background: #dcd2ff; }

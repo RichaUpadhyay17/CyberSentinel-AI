@@ -1,0 +1,44 @@
+{% extends "admin/layout.html" %}
+{% if analysis %}
+  {% set title = 'Delete analysis' %}
+  {% set cancel_url = url_for('admin.dashboard', analysis_id=analysis.id) %}
+  {% set destructive = true %}
+{% else %}
+  {% set cancel_url = url_for('admin.account_detail', account_id=account.id) %}
+  {% if changing_role %}
+    {% set title = 'Revoke admin access' if account.is_admin else 'Grant admin access' %}
+    {% set destructive = account.is_admin %}
+    {% set field = 'role' %}
+    {% set value = 'regular' if account.is_admin else 'admin' %}
+  {% else %}
+    {% set title = 'Deactivate account' if account.is_active else 'Activate account' %}
+    {% set destructive = account.is_active %}
+    {% set field = 'state' %}
+    {% set value = 'inactive' if account.is_active else 'active' %}
+  {% endif %}
+{% endif %}
+{% block admin_content %}
+<dialog class="card admin-confirmation" open aria-label="{{ title }}" data-admin-confirmation>
+  {% if analysis %}
+    <p class="break">Permanently delete <strong>{{ analysis.filename }}</strong> (analysis #{{ analysis.id }}, owned by {{ analysis.username or 'an unassigned account' }})?</p>
+    <p>This removes the original CSV when available, {{ "{:,}".format(analysis.total) }} events, their alerts and investigation history.</p>
+  {% elif changing_role and account.is_admin %}
+    <p>Revoke administrator access for <strong>{{ account.username }}</strong> and end their active admin sessions?</p>
+  {% elif changing_role %}
+    <p>Allow <strong>{{ account.username }}</strong> to manage accounts, analyses and investigations across the workspace?</p>
+  {% elif account.is_active %}
+    <p>Deactivate <strong>{{ account.username }}</strong> and end their existing sessions? Their analysis history will be retained.</p>
+  {% else %}
+    <p>Allow <strong>{{ account.username }}</strong> to sign in again as {{ 'an administrator' if account.is_admin else 'a regular user' }}?</p>
+  {% endif %}
+  <form class="investigation-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if account %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endif %}
+    <label class="admin-confirm"><input type="checkbox" name="confirm" value="yes" required> I confirm this change</label>
+    <div class="actions">
+      <button class="button {{ 'danger' if destructive else 'primary' }}" type="submit">{{ title }}</button>
+      <a class="button secondary" href="{{ cancel_url }}" data-confirm-cancel autofocus>Cancel</a>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

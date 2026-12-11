@@ -1,5 +1,22 @@
+# Virtual environments and Python caches
 .venv/
 __pycache__/
 .pytest_cache/
-instance/
+
+# Local configuration and runtime data
 .env
+.env.*
+instance/
+*.log
+*.log.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local backups and upload copies
+GitHub-Upload/
+[Bb]ackup*/
+*[-_.][Bb]ackup*/

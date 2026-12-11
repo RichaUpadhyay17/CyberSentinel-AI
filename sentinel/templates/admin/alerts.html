@@ -1,0 +1,18 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_filters.html" import field, select, dates, results %}
+{% set title = 'Alerts' %}
+{% set description = 'Review flagged login events across all analyses. Dates use the original UTC event time. These detections have no severity ratings.' %}
+{% block admin_content %}
+<section class="card" aria-label="Alert records">
+  <form class="admin-filters" method="get">
+    {{ field('owner', 'Account username (exact)', filters.owner) }}
+    {{ select('detection', 'Detection method', filters.detection, choices) }}
+    {{ select('status', 'Review status', filters.status, investigation_statuses) }}
+    {{ dates(filters) }}
+    <button class="button primary" type="submit">Apply filters</button>
+  </form>
+  {{ results(count, 'alerts', filters) }}
+  {% with alerts=records %}{% include "admin/alert_table.html" %}{% endwith %}
+  {% include "admin/pagination.html" %}
+</section>
+{% endblock %}

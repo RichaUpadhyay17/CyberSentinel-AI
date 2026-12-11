@@ -1,0 +1,22 @@
+{% from "_event_details.html" import investigation_badge %}
+{% if alerts %}
+  <p class="table-hint table-hint-admin">Scroll the table to see more columns.</p>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Alerts table">
+    <table class="admin-records-table">
+      <thead><tr><th scope="col">Event (UTC)</th><th scope="col">Analysis</th><th scope="col">Owner</th><th scope="col">Detection</th><th scope="col">Review status</th></tr></thead>
+      <tbody>
+      {% for row in alerts %}
+        <tr>
+          <td><time datetime="{{ row.timestamp }}">{{ row.timestamp | replace('T', ' ') | replace('Z', '') }}</time></td>
+          <td class="break"><a href="{{ url_for('admin.alert_view', analysis_id=row.analysis_id, position=row.position) }}">{{ row.filename }} · row {{ row.source_row }}</a></td>
+          <td class="break">{{ row.username or 'Unassigned' }}</td>
+          <td>{{ detection_label(row) }}</td>
+          <td>{{ investigation_badge(row.investigation_status) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="empty">No alerts found.</p>
+{% endif %}

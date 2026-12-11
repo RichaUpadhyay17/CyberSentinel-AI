@@ -59,3 +59,17 @@ def test_configurable_rule_window_does_not_change_ml_features():
     assert rule_alerts(events, RuleSettings(ip_failures=2)) == {}
     assert 3 in rule_alerts(events, RuleSettings(window_minutes=6, ip_failures=2))
     assert model_features(events).iloc[-1]["failures_per_ip"] == 1
+
+
+def test_rule_switches_disable_only_their_own_detection():
+    events = log(("00:00", "a", IP, "failed"), ("01:00", "b", IP, "failed"), ("02:00", "a", IP, "success"))
+    thresholds = {"ip_failures": 2, "distinct_usernames": 2, "prior_pair_failures": 1}
+    expected = {"Repeated IP failures", "Multiple usernames", "Success after failures"}
+    switches = {
+        "repeated_ip_enabled": "Repeated IP failures",
+        "multiple_users_enabled": "Multiple usernames",
+        "success_after_failures_enabled": "Success after failures",
+    }
+    for switch, name in switches.items():
+        alerts = rule_alerts(events, RuleSettings(**thresholds, **{switch: False}))
+        assert {rule for reasons in alerts.values() for rule, _ in reasons} == expected - {name}

@@ -2,7 +2,7 @@
 {% block title %}Methodology | CyberSentinel AI{% endblock %}
 {% block content %}
 <header class="page-heading">
-  <p class="section-label">Methodology</p><h1>How detection works</h1><p>CyberSentinel analyzes a snapshot of login records stored locally. Analysts review alerts and decide whether to investigate.</p>
+  <h1>How detection works</h1><p>CyberSentinel analyses uploaded login records and highlights activity for review.</p>
 </header>
 <div class="method-grid">
   <section class="card"><h2>Prepare the records</h2>
@@ -17,13 +17,12 @@
     </ul>
     <p>The default five-minute window includes both the cutoff and current time. Ties follow CSV row order, so later rows at the same timestamp are excluded. The first two rules include the current row in their counts. Rules flag threshold events and later qualifying events.</p>
   </section>
-  <section class="card"><h2>Score unusual patterns</h2>
-    <p>Isolation Forest compares attempts per IP, failures per IP, distinct usernames per IP, and UTC login hour to a synthetic demonstration baseline. Its feature window stays at five minutes regardless of rule settings.</p>
-    <p>The anomaly score is the model’s decision function. Lower scores are more unusual. A score below zero is flagged for review. Feature values describe the event context and cannot establish why the model flagged a specific row or whether an attack occurred.</p>
+  <section class="card" id="machine-learning"><h2>Score unusual patterns</h2>
+    <p>Isolation Forest scores how unusual each attempt is relative to a synthetic demonstration baseline. It uses attempts, failures, and distinct usernames per IP over five minutes, plus the UTC login hour.</p>
+    <p>Lower scores indicate more unusual activity, and scores below zero are flagged. The model’s accuracy on real traffic has yet to be measured. Use the score alongside the login record and its context.</p>
   </section>
   <section class="card"><h2>Review and export</h2>
-    <p>Each uploaded CSV creates one self-contained analysis in SQLite. Several rules or an ML flag can apply to a single row. The dashboard counts that row once in the unique flagged total and keeps all reasons in the event view and exports.</p>
-    <p>The model is trained separately. Running <code>python -m scripts.train_model</code> creates the versioned artifact used by future uploads.</p>
+    <p>Several rules and an ML flag can apply to the same row. Each row counts once in the unique flagged total. Review reasons in the event view and use the earlier matching records to investigate. CSV and PDF reports are available from the dashboard.</p>
   </section>
 </div>
 {% endblock %}

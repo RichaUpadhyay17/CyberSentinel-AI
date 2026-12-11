@@ -1,36 +1,46 @@
 {% extends "base.html" %}
 {% block title %}Upload CSV | CyberSentinel AI{% endblock %}
+{% block main_class %}workspace-page upload-page{% endblock %}
 {% block content %}
 <header class="page-heading">
-  <p class="section-label">New analysis</p>
-  <h1>Analyze login activity</h1>
-  <p>Upload a login export to investigate unusual activity using rolling-window rules and an Isolation Forest model.</p>
+  <h1>Analyse login activity</h1>
+  <p>Upload a CSV of login records to see login outcomes and review unusual activity.</p>
 </header>
-{% if errors %}
-  <section class="notice error" role="alert" aria-labelledby="validation-heading">
-    <h2 id="validation-heading">The upload could not be analyzed</h2>
-    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
-  </section>
-{% endif %}
 <div class="upload-grid">
   <section class="card" aria-labelledby="upload-heading">
     <h2 id="upload-heading">Login records</h2>
-    <form method="post" enctype="multipart/form-data" data-upload>
+    <section class="notice error" id="upload-errors" tabindex="-1" aria-labelledby="validation-heading"{% if not errors %} hidden{% endif %}>
+      <h3 id="validation-heading">The upload could not be analysed</h3>
+      <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+    </section>
+    <form method="post" enctype="multipart/form-data" data-upload data-max-bytes="{{ max_bytes }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="file-box">
-        <svg class="upload-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
-        <label for="file">Choose a CSV file</label>
-        <input type="file" id="file" name="file" accept=".csv,text/csv" aria-describedby="file-limits" required>
-        <small id="file-limits">UTF-8 CSV · Up to 10 MB and 50,000 records</small>
-      </div>
-      <details class="rules">
-        <summary>Configure detection rules</summary>
-        <div class="rule-fields">
-          <label>Rolling window (minutes)<input type="number" name="window_minutes" min="1" max="1440" value="{{ settings.window_minutes }}" required></label>
-          <label>Failed attempts per IP<input type="number" name="ip_failures" min="1" max="50000" value="{{ settings.ip_failures }}" required></label>
-          <label>Distinct usernames per IP<input type="number" name="distinct_usernames" min="1" max="50000" value="{{ settings.distinct_usernames }}" required></label>
-          <label>Prior failures for a user and IP<input type="number" name="prior_pair_failures" min="1" max="50000" value="{{ settings.prior_pair_failures }}" required></label>
+      <input type="hidden" name="upload_form" value="1">
+      <div class="file-box" data-drop-zone>
+        <div class="file-picker">
+          <svg class="upload-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
+          <div>
+            <label for="file" data-file-label>Choose a CSV file</label>
+            <p class="muted" data-drop-hint hidden>Drop your CSV here or browse for a file.</p>
+          </div>
         </div>
+        <input type="file" id="file" name="file" accept=".csv,text/csv" aria-describedby="file-limits file-error" required>
+        <div class="selected-file" data-selected-file hidden>
+          <p class="break"><strong data-file-name></strong><span class="muted" data-file-size></span></p>
+          <div class="actions">
+            <button class="button secondary" type="button" data-replace-file>Replace <span class="sr-only">CSV file</span></button>
+            <button class="button secondary" type="button" data-remove-file>Remove <span class="sr-only">CSV file</span></button>
+          </div>
+        </div>
+        <small id="file-limits">UTF-8 CSV · Up to 10 MiB and 50,000 records</small>
+        <p class="file-error" id="file-error" role="alert"></p>
+      </div>
+      <p class="sr-only" data-file-status role="status"></p>
+      <details class="rules"{% if errors %} open{% endif %}>
+        <summary>Configure detection rules</summary>
+        <p class="muted">Uploads use your saved <a href="{{ url_for('settings') }}">detection settings</a> by default.</p>
+        <label class="inline-check"><input type="checkbox" name="override_rules" value="1"{% if override %} checked{% endif %}> Use these settings for this upload</label>
+        {% include "_rule_fields.html" %}
       </details>
       <div class="form-footer">
         <button class="button primary" type="submit">Run analysis</button>
@@ -39,14 +49,16 @@
     </form>
   </section>
   <div class="stack">
-    <section class="card">
+    <section class="card format-card">
       <h2>CSV format</h2>
-      <p>Keep these four columns in your export. Status accepts <code>success</code> or <code>failed</code>, regardless of case.</p>
       <p class="columns"><code>timestamp</code><code>username</code><code>ip_address</code><code>status</code></p>
-      <p>Use ISO 8601 date and time. Timestamps without an offset are treated as UTC. Offset timestamps are converted to UTC.</p>
+      <dl class="format-list">
+        <div><dt>Timestamp</dt><dd>Use ISO 8601. Times without an offset are treated as UTC.</dd></div>
+        <div><dt>Login status</dt><dd>Use <code>success</code> or <code>failed</code>.</dd></div>
+      </dl>
       <div class="actions sample-actions">
-        <a class="button secondary" href="{{ url_for('sample', kind='normal') }}">Normal sample</a>
-        <a class="button secondary" href="{{ url_for('sample', kind='suspicious') }}">Suspicious sample</a>
+        <a href="{{ url_for('sample', kind='suspicious') }}">Flagged activity sample</a>
+        <a href="{{ url_for('sample', kind='normal') }}">Normal activity sample</a>
       </div>
     </section>
     <section class="notice">
@@ -54,7 +66,8 @@
       {% if model_ready %}
         <p>The local Isolation Forest model uses synthetic demonstration data. An alert is a prompt for investigation.</p>
       {% else %}
-        <p>Rules are available now. To enable anomaly scores, run <code>python -m scripts.train_model</code> from the project folder, then upload again.</p>
+        <p>Rules are available. Machine learning scores require a trained local model.</p>
+        <p><a href="{{ url_for('about') }}#machine-learning">About the detection model</a></p>
       {% endif %}
     </section>
   </div>

@@ -1,0 +1,26 @@
+{% macro field(name, label, value='', type='search') -%}
+  <label class="filter-field">{{ label }}
+    <input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if type == 'search' %} maxlength="200"{% endif %}>
+  </label>
+{%- endmacro %}
+
+{% macro select(name, label, value, choices) -%}
+  <label class="filter-field">{{ label }}
+    <select name="{{ name }}">
+      <option value="">All</option>
+      {% for key, text in choices.items() %}<option value="{{ key }}"{% if key == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+  </label>
+{%- endmacro %}
+
+{% macro dates(filters) -%}
+  {{ field('from', 'Start date (UTC)', filters.get('from', ''), 'date') }}
+  {{ field('to', 'End date (UTC)', filters.get('to', ''), 'date') }}
+{%- endmacro %}
+
+{% macro results(count, label, filters) -%}
+  <div class="with-actions results-count">
+    <p class="muted" role="status">{{ count }} {{ label }} found</p>
+    {% if filters.values()|select|list %}<a href="{{ url_for(request.endpoint, **request.view_args) }}">Clear filters</a>{% endif %}
+  </div>
+{%- endmacro %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+{% endblock %}
+{% block shell_class %} auth-shell{% endblock %}
+{% block sidebar %}{% endblock %}
+{% block main_class %}auth-page{% endblock %}
+
+{% block content %}
+<div class="auth-branding">
+  <a class="auth-brand" href="{{ url_for('index') }}">
+    <img src="{{ url_for('static', filename='cybersentinel-logo.png') }}" width="2008" height="468" alt="CyberSentinel AI">
+  </a>
+  <p class="auth-brand-description">Review login patterns, spot unusual activity and investigate flagged events.</p>
+  <svg class="auth-illustration" viewBox="0 0 440 224" aria-hidden="true" focusable="false">
+    <circle class="auth-orbit" cx="220" cy="112" r="100" stroke-dasharray="3 7"/>
+    <circle class="auth-orbit" cx="220" cy="112" r="78"/>
+    <path class="auth-network" d="M34 68h57l32 34h25m-83 62h46l30-30m151-35h30l30-30h44m-83 65h25l31 32h34"/>
+    <circle class="auth-node" cx="34" cy="68" r="5"/>
+    <circle class="auth-node auth-node-teal" cx="65" cy="164" r="5"/>
+    <circle class="auth-node auth-node-teal" cx="396" cy="69" r="5"/>
+    <circle class="auth-node" cx="403" cy="166" r="5"/>
+    <image href="{{ url_for('static', filename='cybersentinel-mark.png') }}" x="170" y="50" width="100" height="124"/>
+  </svg>
+</div>
+{% block auth_card %}{% endblock %}
+{% endblock %}

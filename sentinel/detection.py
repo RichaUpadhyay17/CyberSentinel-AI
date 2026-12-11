@@ -8,6 +8,12 @@ import pandas as pd
 
 FEATURES = ("attempts_per_ip", "failures_per_ip", "distinct_usernames", "login_hour")
 MODEL_WINDOW_MINUTES = 5
+RULES = (
+    ("repeated_ip_enabled", "ip_failures", "Repeated IP failures", "Failed attempts per IP"),
+    ("multiple_users_enabled", "distinct_usernames", "Multiple usernames", "Distinct usernames per IP"),
+    ("success_after_failures_enabled", "prior_pair_failures", "Success after failures", "Prior failures for a user and IP"),
+)
+RULE_LIMITS = {"window_minutes": 1440, **{threshold: 50_000 for _, threshold, _, _ in RULES}}
 
 
 @dataclass(frozen=True)
@@ -16,11 +22,17 @@ class RuleSettings:
     ip_failures: int = 5
     distinct_usernames: int = 5
     prior_pair_failures: int = 5
+    repeated_ip_enabled: bool = True
+    multiple_users_enabled: bool = True
+    success_after_failures_enabled: bool = True
 
     def __post_init__(self):
-        values = (self.window_minutes, self.ip_failures, self.distinct_usernames, self.prior_pair_failures)
-        if any(type(value) is not int or value < 1 for value in values):
-            raise ValueError("Rule settings must be positive integers.")
+        for name, maximum in RULE_LIMITS.items():
+            value = getattr(self, name)
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError("Use whole numbers from 1 to 1,440 for minutes and 1 to 50,000 for counts.")
+        if any(type(getattr(self, name)) is not bool for name, _, _, _ in RULES):
+            raise ValueError("Choose Enabled or Disabled for each rule.")
 
 
 class AddressWindow:
@@ -78,20 +90,22 @@ def evidence(records):
 
 
 def rule_alerts(events, settings):
+    if not any(getattr(settings, name) for name, _, _, _ in RULES):
+        return {}
     alerts_by_row = {}
     minutes = settings.window_minutes
     for event, window in rolling_windows(events, minutes):
         alerts = []
-        if event.status == "failed" and len(window.failures) >= settings.ip_failures:
+        if settings.repeated_ip_enabled and event.status == "failed" and len(window.failures) >= settings.ip_failures:
             alerts.append(("Repeated IP failures",
                            f"{len(window.failures)} failed attempts from {event.ip_address} in {minutes} min. "
                            + evidence(window.failures)))
-        if len(window.usernames) >= settings.distinct_usernames:
+        if settings.multiple_users_enabled and len(window.usernames) >= settings.distinct_usernames:
             alerts.append(("Multiple usernames",
                            f"{event.ip_address} targeted {len(window.usernames)} distinct usernames in {minutes} min. "
                            + evidence(window.attempts)))
         matching = window.failures_by_user.get(event.username, ())
-        if event.status == "success" and len(matching) >= settings.prior_pair_failures:
+        if settings.success_after_failures_enabled and event.status == "success" and len(matching) >= settings.prior_pair_failures:
             alerts.append(("Success after failures",
                            f"Success for {event.username} from {event.ip_address} after {len(matching)} matching "
                            f"failures in {minutes} min. " + evidence(matching)))

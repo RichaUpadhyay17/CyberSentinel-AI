@@ -1,45 +1,73 @@
 {% extends "base.html" %}
-{% block title %}Events & alerts | CyberSentinel AI{% endblock %}
+{% from "_event_details.html" import entity_link, expandable_reasons, investigation_badge %}
+{% block title %}{{ 'Login timeline' if entity else 'Events & alerts' }} | CyberSentinel AI{% endblock %}
 {% block content %}
 <header class="page-heading with-actions">
   <div>
     <p class="section-label">Analysis {{ analysis.id }}</p>
-    <h1>Events &amp; alerts</h1>
-    <p class="break">{{ analysis.filename }} · Investigate flagged activity in chronological order.</p>
+    {% if entity %}
+      <h1>{{ 'IP' if entity[0] == 'ip' else 'Username' }} investigation</h1>
+      <p class="break">{{ entity[1] }} · {{ analysis.filename }}</p>
+    {% else %}
+      <h1>Events &amp; alerts</h1>
+      <p class="break">{{ analysis.filename }}</p>
+    {% endif %}
   </div>
   <div class="actions">
-    <a class="button secondary" href="{{ url_for('dashboard', analysis_id=analysis.id) }}">Dashboard</a>
-    <a class="button primary" href="{{ url_for('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a>
+    <a class="button secondary" href="{{ analysis_url('dashboard', analysis_id=analysis.id) }}">Dashboard</a>
+    {% if entity %}<a class="button secondary" href="{{ analysis_url('events_view', analysis_id=analysis.id) }}">Analysis alerts</a>
+    {% else %}<a class="button primary" href="{{ analysis_url('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a>{% endif %}
   </div>
 </header>
+{% if entity %}
+  <dl class="metrics dashboard-metrics">
+    {% for key, label, tone in [('total', 'Total attempts', ''), ('successful', 'Successful logins', 'success'), ('failed', 'Failed logins', 'failed'), ('suspicious', 'Unique flagged events', 'flagged')] %}
+      <div class="card metric {{ tone }}"><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ "{:,}".format(totals[key]) }}</dd></div>
+    {% endfor %}
+  </dl>
+{% endif %}
 <section class="card" aria-label="Analysis results">
-  <form method="get" class="filters">
-    <label for="q">Username or IP<input id="q" type="search" name="q" maxlength="200" value="{{ search }}" placeholder="Search events"></label>
-    <label for="detection">Detection<select id="detection" name="detection">
+  <h2>{{ 'Login timeline (UTC)' if entity else 'Filter login events' }}</h2>
+  <form method="get" class="filters event-filters">
+    {% if entity %}<input type="hidden" name="value" value="{{ entity[1] }}">{% endif %}
+    <div class="filter-field"><label for="q">Username or IP</label><input id="q" type="search" name="q" maxlength="200" value="{{ search }}" placeholder="Search events"></div>
+    <div class="filter-field"><label for="detection">Detection</label><select id="detection" name="detection">
       {% for key, label in filters.items() %}<option value="{{ key }}"{% if detection == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-    <label for="status">Login status<select id="status" name="status">
+    </select></div>
+    <div class="filter-field"><label for="investigation">Investigation status</label><select id="investigation" name="investigation">
+      <option value="">Any status</option>
+      {% for key, label in investigation_statuses.items() %}<option value="{{ key }}"{% if investigation == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+    <div class="filter-field"><label for="status">Login status</label><select id="status" name="status">
       <option value="">Any status</option>
       <option value="success"{% if status == 'success' %} selected{% endif %}>Success</option>
       <option value="failed"{% if status == 'failed' %} selected{% endif %}>Failed</option>
-    </select></label>
+    </select></div>
     <button class="button primary" type="submit">Apply filters</button>
   </form>
   {% if events %}
-    <p class="muted results-count" role="status">Showing {{ offset + 1 }}–{{ offset + events|length }} of {{ count }} events</p>
+    <div class="with-actions results-count">
+      <p class="muted" role="status">Showing {{ offset + 1 }}–{{ offset + events|length }} of {{ count }} events</p>
+      {% if status or search or investigation or detection != 'all' %}
+        <a href="{{ url_for(request.endpoint, detection='all', **list_args) }}">Show all events</a>
+      {% endif %}
+    </div>
+    <p class="review-note">Lower anomaly scores indicate more unusual patterns. A score below zero triggers an ML flag. Flags indicate activity that needs investigation.</p>
+    <p class="table-hint table-hint-events">Scroll the table to see more columns.</p>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable login events table">
-      <table>
-        <thead><tr><th scope="col">UTC timestamp</th><th scope="col">CSV row</th><th scope="col">Username</th><th scope="col">IP address</th><th scope="col">Status</th><th scope="col">Detection</th><th scope="col">Anomaly score</th><th scope="col">Reasons</th></tr></thead>
+      <table class="event-table">
+        <thead><tr><th scope="col">UTC timestamp</th><th scope="col">CSV row</th><th scope="col">Username</th><th scope="col">IP address</th><th scope="col">Login status</th><th scope="col">Detection</th><th scope="col">Anomaly score</th><th scope="col">Investigation</th><th scope="col">Reasons</th></tr></thead>
         <tbody>
           {% for event in events %}
             <tr>
-              <td><time datetime="{{ event.timestamp }}">{{ event.timestamp }}</time></td><td>{{ event.source_row }}</td><td class="break">{{ event.username }}</td><td class="break">{{ event.ip_address }}</td>
-              <td><span class="badge {{ event.status }}">{{ event.status }}</span></td>
+              <td><time datetime="{{ event.timestamp }}">{{ event.timestamp | replace('T', ' ') | replace('Z', '') }}</time></td><td>{{ event.source_row }}</td><td class="break">{{ entity_link(event, 'username') }}</td><td class="break">{{ entity_link(event, 'ip') }}</td>
+              <td><span class="badge {{ event.status }}">{{ event.status | capitalize }}</span></td>
               <td><span class="badge{% if event.rule_flag or event.ml_flag %} flagged{% endif %}">{{ detection_label(event) }}</span></td>
               <td>{% if event.anomaly_score is not none %}{{ "%.6f" | format(event.anomaly_score) }}{% else %}Unavailable{% endif %}</td>
-              <td>{% if event.reasons %}<ul class="reasons">
-                {% for alert in event.reasons %}<li><strong>{{ alert.name }}</strong><p class="break">{{ alert.reason }}</p></li>{% endfor %}
-              </ul>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td>{% if event.investigation_status %}
+                <a class="investigation-link" aria-label="Investigate CSV row {{ event.source_row }}" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position) }}">{{ investigation_badge(event.investigation_status) }}</a>
+              {% else %}<span class="muted">—</span>{% endif %}</td>
+              <td>{{ expandable_reasons(event, true) }}</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -47,16 +75,15 @@
     </div>
   {% else %}
     <div class="empty"><h2>No matching events</h2><p>Change the filters or open all events for this analysis.</p>
-      <a class="button secondary" href="{{ url_for('events_view', analysis_id=analysis.id, detection='all') }}">Show all events</a>
+      <a class="button secondary" href="{{ url_for(request.endpoint, detection='all', **list_args) }}">Show all events</a>
     </div>
   {% endif %}
   {% if pages > 1 %}
     <nav class="pagination" aria-label="Results pages">
-      {% if page > 1 %}<a class="button secondary" href="{{ url_for('events_view', analysis_id=analysis.id, detection=detection, status=status, q=search, page=page-1) }}">Previous</a>{% endif %}
+      {% if page > 1 %}<a class="button secondary" href="{{ url_for(request.endpoint, detection=detection, status=status, q=search, investigation=investigation, page=page-1, **list_args) }}">Previous</a>{% endif %}
       <span>Page {{ page }} of {{ pages }}</span>
-      {% if page < pages %}<a class="button secondary" href="{{ url_for('events_view', analysis_id=analysis.id, detection=detection, status=status, q=search, page=page+1) }}">Next</a>{% endif %}
+      {% if page < pages %}<a class="button secondary" href="{{ url_for(request.endpoint, detection=detection, status=status, q=search, investigation=investigation, page=page+1, **list_args) }}">Next</a>{% endif %}
     </nav>
   {% endif %}
 </section>
-<p class="muted footnote">Lower anomaly scores indicate more unusual patterns. A negative score triggers an ML flag. An alert alone cannot establish an attack.</p>
 {% endblock %}

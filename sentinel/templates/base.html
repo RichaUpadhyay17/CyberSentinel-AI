@@ -1,33 +1,62 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}CyberSentinel AI{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='cybersentinel-mark.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <script defer src="{{ url_for('static', filename='interface.js') }}"></script>
   {% block head %}{% endblock %}
+  {% if request.blueprint == 'admin' %}<link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">{% endif %}
 </head>
-<body>
+<body{% if request.blueprint == 'admin' %} class="admin-theme"{% endif %}>
   <a href="#main" class="skip">Skip to content</a>
-  <div class="shell">
+  <div class="shell{% block shell_class %}{% endblock %}">
+    {% block sidebar %}
+    {% set in_admin = request.blueprint == 'admin' %}
     <aside class="sidebar">
-      <a class="brand" href="{{ url_for('upload') }}">
-        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg></span>
-        <span>CyberSentinel <strong>AI</strong><small>Login analysis</small></span>
+      <a class="brand" href="{{ url_for('admin.index' if in_admin and g.admin_authorized else 'index') }}">
+        <img src="{{ url_for('static', filename='cybersentinel-logo.png') }}" width="2008" height="468" alt="CyberSentinel AI">
       </a>
       <nav aria-label="Main navigation">
-        <a href="{{ url_for('upload') }}"{% if request.endpoint == 'upload' %} aria-current="page"{% endif %}>Upload CSV</a>
-        {% if analysis %}
-          <a href="{{ url_for('dashboard', analysis_id=analysis['id']) }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
-          <a href="{{ url_for('events_view', analysis_id=analysis['id']) }}"{% if request.endpoint == 'events_view' %} aria-current="page"{% endif %}>Events &amp; alerts</a>
-        {% endif %}
+        {% if in_admin and g.admin_authorized %}
+        <a href="{{ url_for('admin.index') }}"{% if request.endpoint == 'admin.index' %} aria-current="page"{% endif %}>Admin dashboard</a>
+        <a href="{{ url_for('admin.accounts') }}"{% if request.endpoint == 'admin.accounts' %} aria-current="page"{% elif request.endpoint in ('admin.account_detail', 'admin.role', 'admin.status') %} aria-current="location"{% endif %}>Accounts</a>
+        <a href="{{ url_for('admin.analyses') }}"{% if request.endpoint == 'admin.analyses' %} aria-current="page"{% elif analysis or request.endpoint == 'admin.delete_analysis' %} aria-current="location"{% endif %}>Analyses</a>
+        <a href="{{ url_for('admin.alerts') }}"{% if request.endpoint == 'admin.alerts' %} aria-current="page"{% elif request.endpoint == 'admin.alert_view' %} aria-current="location"{% endif %}>Alerts</a>
+        <a href="{{ url_for('admin.reports') }}"{% if request.endpoint == 'admin.reports' %} aria-current="page"{% endif %}>Reports</a>
+        <a href="{{ url_for('admin.audit') }}"{% if request.endpoint == 'admin.audit' %} aria-current="page"{% endif %}>Audit history</a>
+        <a href="{{ url_for('history') }}">My workspace</a>
+        {% elif g.account %}
         <a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>Analysis history</a>
+        <a href="{{ url_for('upload') }}"{% if request.endpoint == 'upload' %} aria-current="page"{% endif %}>Upload CSV</a>
+        <a href="{{ url_for('settings') }}"{% if request.endpoint == 'settings' %} aria-current="page"{% endif %}>Settings</a>
         <a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>Methodology</a>
+        {% if g.account.is_admin %}<a href="{{ url_for('admin.index') }}">Administration</a>{% endif %}
+        {% else %}
+        <a href="{{ url_for('login') }}"{% if request.endpoint == 'login' %} aria-current="page"{% endif %}>Log in</a>
+        <a href="{{ url_for('register') }}"{% if request.endpoint == 'register' %} aria-current="page"{% endif %}>Register</a>
+        {% endif %}
       </nav>
+      {% if g.account and analysis and request.endpoint not in ('admin.role', 'admin.delete_analysis') %}
+      <nav class="analysis-nav" aria-label="Current analysis">
+        {% set view = request.endpoint.split('.')[-1] %}
+        <a href="{{ analysis_url('dashboard', analysis_id=analysis.id) }}"{% if view == 'dashboard' %} aria-current="page"{% endif %}>Analysis dashboard</a>
+        <a href="{{ analysis_url('events_view', analysis_id=analysis.id) }}"{% if view == 'events_view' %} aria-current="page"{% elif view in ('entity_view', 'alert_view') %} aria-current="location"{% endif %}>Events &amp; alerts</a>
+      </nav>
+      {% endif %}
+      {% if g.account %}
+      <form class="account-controls" method="post" action="{{ url_for('admin.logout' if in_admin and g.admin_authorized else 'logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="muted">{{ g.account.username }}</span>
+        <button class="button secondary" type="submit">Log out</button>
+      </form>
+      {% endif %}
       <div class="sidebar-foot">Local workspace <span>All times in UTC</span></div>
     </aside>
-    <main class="main" id="main">
+    {% endblock %}
+    <main class="main {% block main_class %}{% endblock %}" id="main" tabindex="-1">
       {% block content %}{% endblock %}
     </main>
   </div>

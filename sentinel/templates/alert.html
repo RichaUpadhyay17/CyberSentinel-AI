@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "_event_details.html" import entity_link, reasons_list, investigation_badge %}
+{% block title %}Alert investigation | CyberSentinel AI{% endblock %}
+{% block content %}
+<header class="page-heading with-actions">
+  <div>
+    <p class="section-label">Analysis {{ analysis.id }} · CSV row {{ event.source_row }}</p>
+    <h1>Alert investigation</h1>
+    <p class="break">{{ analysis.filename }} · <time datetime="{{ event.timestamp }}">{{ event.timestamp }}</time> (UTC)</p>
+  </div>
+  <a class="button secondary" href="{{ analysis_url('events_view', analysis_id=analysis.id) }}">Analysis alerts</a>
+</header>
+<div class="stack">
+  <section class="card">
+    <h2>Detected event</h2>
+    <p>{{ entity_link(event, 'username') }} · {{ entity_link(event, 'ip') }}</p>
+    <p><span class="badge {{ event.status }}">{{ event.status | capitalize }}</span>
+      <span class="badge flagged">{{ detection_label(event) }}</span>
+      {{ investigation_badge(event.investigation_status) }}</p>
+    <div class="footnote">{{ reasons_list(event, true) }}</div>
+    <p class="review-note">Use the reasons and preceding events to decide whether to investigate further.</p>
+  </section>
+  {% if reason %}
+    <section class="card" id="context">
+      <h2>Preceding events (UTC)</h2>
+      <p>{{ reason }} · Earlier matching records within the stored detection window for CSV row {{ event.source_row }}.</p>
+      {% if context %}
+        <div class="table-scroll footnote" tabindex="0" role="region" aria-label="Preceding login events">
+          <table>
+            <thead><tr><th scope="col">UTC timestamp</th><th scope="col">CSV row</th><th scope="col">Username</th><th scope="col">IP address</th><th scope="col">Login status</th><th scope="col">Detection</th><th scope="col">Reasons</th></tr></thead>
+            <tbody>
+              {% for item in context %}
+                <tr>
+                  <td><time datetime="{{ item.timestamp }}">{{ item.timestamp }}</time></td>
+                  <td>{% if item.investigation_status %}<a href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=item.position) }}">{{ item.source_row }}</a>{% else %}{{ item.source_row }}{% endif %}</td>
+                  <td>{{ entity_link(item, 'username') }}</td><td>{{ entity_link(item, 'ip') }}</td>
+                  <td><span class="badge {{ item.status }}">{{ item.status | capitalize }}</span></td>
+                  <td><span class="badge{% if item.investigation_status %} flagged{% endif %}">{{ detection_label(item) }}</span></td>
+                  <td>{{ reasons_list(item) }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}<p>No earlier matching events in this window.</p>{% endif %}
+      {% if pages > 1 %}
+        <nav class="pagination" aria-label="Preceding event pages">
+          {% if page > 1 %}<a class="button secondary" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position, reason=reason, page=page-1, history_page=notes_page) }}#context">Previous</a>{% endif %}
+          <span>Page {{ page }} of {{ pages }}</span>
+          {% if page < pages %}<a class="button secondary" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position, reason=reason, page=page+1, history_page=notes_page) }}#context">Next</a>{% endif %}
+        </nav>
+      {% endif %}
+    </section>
+  {% endif %}
+  <section class="card" id="investigation">
+    <h2>Update investigation</h2>
+    {% if saved %}<p class="notice success-notice" role="status">Investigation saved.</p>{% endif %}
+    {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+    <form class="investigation-form" method="post" action="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position) }}#investigation">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Investigation status<select name="investigation_status">
+        <option value="">Keep current status</option>
+        {% for key, label in investigation_statuses.items() %}
+          <option value="{{ key }}"{% if key == new_status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+      <label>Investigation note<textarea name="note" rows="4" maxlength="2000">{{ note }}</textarea></label>
+      <div><button class="button primary" type="submit">Save investigation</button></div>
+    </form>
+  </section>
+  <section class="card" id="history">
+    <h2>Investigation history (UTC)</h2>
+    {% if history %}
+      <ol class="investigation-history">
+        {% for entry in history %}
+          <li>
+            <time datetime="{{ entry.created_at }}">{{ entry.created_at }}</time>
+            {% if entry.status %}{{ investigation_badge(entry.status) }}{% endif %}
+            {% if entry.note %}<p class="break investigation-note">{{ entry.note }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}<p>No status changes or notes yet.</p>{% endif %}
+    {% if notes_pages > 1 %}
+      <nav class="pagination" aria-label="Investigation history pages">
+        {% if notes_page > 1 %}<a class="button secondary" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position, reason=reason, page=page, history_page=notes_page-1) }}#history">Previous</a>{% endif %}
+        <span>Page {{ notes_page }} of {{ notes_pages }}</span>
+        {% if notes_page < notes_pages %}<a class="button secondary" href="{{ analysis_url('alert_view', analysis_id=analysis.id, position=event.position, reason=reason, page=page, history_page=notes_page+1) }}#history">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

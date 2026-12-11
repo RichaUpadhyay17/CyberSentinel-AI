@@ -11,11 +11,70 @@ git clone https://github.com/RichaUpadhyay17/CyberSentinel-AI.git
 Set-Location CyberSentinel-AI
 python -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& .\.venv\Scripts\python.exe -m scripts.migrate_database
 & .\.venv\Scripts\python.exe -m scripts.train_model
 & .\.venv\Scripts\python.exe app.py
 ~~~
 
-Open [the local upload page](http://127.0.0.1:5000/). Download the suspicious sample from the upload page, choose the file, and select **Run analysis**. Open **View alerts** to inspect one event at a time, or download either CSV from the dashboard. **Analysis history** reopens previous runs. Press **Ctrl+C** in PowerShell to stop the server.
+Open [CyberSentinel AI](http://127.0.0.1:5000/) and select **Register** to create a local account. After signing in, download the suspicious sample from the upload page, choose the file, and select **Run analysis**. **Analysis history** reopens your previous runs. Press **Ctrl+C** in PowerShell to stop the server.
+
+### Upgrade an existing installation
+
+Stop the server and keep the existing `instance` folder. Run these commands from the project folder using the existing virtual environment.
+
+~~~powershell
+& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& .\.venv\Scripts\python.exe -m scripts.migrate_database
+& .\.venv\Scripts\python.exe app.py
+~~~
+
+The migration also runs at startup and can be run repeatedly. The first account registered after upgrading inherits the existing analyses and any saved detection settings. Register your account before giving anyone else access to the running app. Earlier rule snapshots are interpreted with all three rules enabled. Flagged events start as **New** until a status is recorded. Historical reports label an unrecorded training-data description as unavailable.
+
+### Admin panel
+
+Sign in on the [CyberSentinel AI login page](http://127.0.0.1:5000/login). Administrators go to `/admin/` and regular accounts go to the workspace. Admin sessions expire after eight hours and end on logout, role revocation or account deactivation. Deactivation also invalidates previous workspace sessions, including after reactivation.
+
+To set up a local administrator, run the following command from the project folder. Replace `your_username` with the desired username. Enter the password twice at the hidden prompts. If the account already exists, the command updates its password, grants administrator access, activates the account, and ends its existing sessions. The account retains its analyses and settings.
+
+~~~powershell
+& .\.venv\Scripts\python.exe -m flask --app sentinel setup-admin your_username
+~~~
+
+To configure the database for a single administrator, run the following command and enter the password at the hidden prompts. It uses the requested account if it exists or renames the previous account in place. Other administrators become regular users and retain their data. The password update and role changes end the affected sessions. The account management page and administrator CLI commands enforce the single-administrator limit.
+
+```powershell
+& .\.venv\Scripts\python.exe -m flask --app sentinel set-sole-admin your_username --rename-from previous_username
+```
+
+To create the first administrator, run the following command from the project folder. Replace `your_username` with the desired username. Flask prompts for the password twice with input hidden.
+
+~~~powershell
+& .\.venv\Scripts\python.exe -m flask --app sentinel create-admin your_username
+~~~
+
+To promote an existing active account, use its current username.
+
+~~~powershell
+& .\.venv\Scripts\python.exe -m flask --app sentinel grant-admin your_username
+~~~
+
+SQLite schema version 4 preserves existing roles, accounts, analyses, detection results and investigations. Existing accounts start active. The migration runs on startup and before administrator commands.
+
+- **Dashboard** shows stored uploads, recent analyses and alerts, upload activity over 30 days, and disjoint counts for rules-only, ML-only, and overlapping detections. An accepted upload produces one analysis. A flagged event needs review before it can be confirmed as a threat.
+- **Accounts** shows user details and analysis history and supports role and account-status changes. The last active administrator must remain active and retain the administrator role.
+- **Analyses** and **Reports** support owner, date and detection filters, PDF preview and download, and the existing generated CSVs. New uploads retain the original CSV in SQLite and provide an administrator-only download. Earlier uploads support CSV export from the stored events. Confirmed deletion removes the original CSV if present, the analysis, its events, alerts and investigation history.
+- **Alerts** filters by owner, original UTC event date, detection method and review status. The detector has no severity rating. Review status and notes are recorded separately from the original flags and scores.
+- **Audit history** records account, alert review and deletion actions with their actor, target and UTC time. CLI actions appear under **CLI**. Entries exclude passwords, uploaded rows and investigation note text.
+
+For an HTTPS deployment, set `SENTINEL_SECURE_COOKIE=1` before starting Flask and set `SENTINEL_SECRET_KEY` to a strong, private value shared by the application's worker processes. The default local server uses HTTP on loopback.
+
+### Investigate and report
+
+1. Open **Settings** to save the rolling-window length, thresholds and rule switches for future uploads. For a one-time change, expand **Configure detection rules** in the upload form and select **Use these settings for this upload**.
+2. Open **View alerts** and select a status badge to update an alert or add a note. Use **Investigation status** to filter flagged events by their current status. History shows when changes and notes were saved in UTC. Detection totals include every originally flagged event, regardless of investigation status.
+3. Select an IP or username in the results to open its timeline for that analysis. The totals summarize the selected IP or username. Search and filter the paginated timeline by login outcome, detection method, and investigation status.
+4. Select **View preceding events** below a detection reason to see the earlier records in that reason's rolling window. The detected event is shown above the paginated UTC timeline.
+5. Select **Download PDF** on the dashboard for the stored counts, settings, model details, charts, and flagged events with their current investigation statuses. The PDF shows Unicode code points for characters outside its embedded font. **All events CSV** and **Flagged CSV** retain the original text.
 
 You can start Flask before training. The dashboard explains how to enable the missing model and runs the rules in the meantime. The training command generates the deterministic baseline automatically. To inspect or regenerate the training CSV on its own, run:
 
@@ -46,7 +105,7 @@ timestamp,username,ip_address,status
 | Multiple usernames | The current event comes from an IP with at least five distinct usernames among attempts in that window. |
 | Success after failures | The current event is a success and follows at least five failures for the same username and IP in the preceding window. |
 
-The default rule window is inclusive at both ends. Events with equal timestamps are processed in physical CSV row order. The first two rules include the current event. The third considers only failures that precede the successful event in processing order. Thresholds and the rule window can be set independently for each upload. Alerts include the observed count and the first and most recent matching source rows.
+The rolling rule window is inclusive at both ends. Events with equal timestamps are processed in physical CSV row order. The first two rules include the current event. The third considers only failures that precede the successful event in processing order. Each analysis stores its effective settings. Alerts include the observed count and the first and most recent matching source rows.
 
 The model uses a fixed five-minute window with four features: attempts per IP, failures per IP, distinct usernames per IP, and UTC login hour. Offline training and upload scoring call the same feature function. The dashboard stores the Isolation Forest decision function as an anomaly score. A lower score indicates more unusual activity relative to the baseline, and a score below zero triggers an ML flag. There is no measured accuracy for real traffic in this demonstration. [Isolation Forest API documentation](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html).
 
@@ -57,17 +116,17 @@ The activity chart uses summarization buckets to keep the timeline readable. Det
 1. **Flask receives the upload.** `sentinel/__init__.py` handles pages, CSRF checks, the upload, and reports.
 2. **Pandas cleans and sorts the records.** `sentinel/ingest.py` checks the CSV, preserves source lines, and produces chronologically sorted UTC records.
 3. **The detector reads in chronological order.** `sentinel/detection.py` keeps recent events for each IP in queues. As the clock moves, old events leave each queue. Counts drive the rules and form the model’s features. `sentinel/model.py` scores those features using the separate local artifact.
-4. **SQLite stores the results.** `sentinel/storage.py` creates the tables on startup and saves the analysis, events, and reasons in a single transaction. The dashboard, results pages, history, and reports all read those stored rows.
-5. **The browser displays the results.** The templates generate HTML, and `sentinel/static/` supplies CSS, upload progress feedback, and three Chart.js charts.
+4. **SQLite stores the results.** `sentinel/storage.py` migrates the database on startup and saves the analysis, events, and reasons in a single transaction. It stores investigation updates separately as a history of status changes and notes.
+5. **The browser and PDF display the results.** The templates render the dashboard and timelines. `sentinel/pdf_report.py` uses ReportLab to draw charts and paginate the flagged events. The dashboard and PDF use the same totals query.
 
-The application is single-user and binds to `127.0.0.1` with debug mode disabled. It analyzes CSV snapshots and leaves investigation and any subsequent actions to the user. Raw upload files are not retained. The application signs the local session with a random startup secret by default. You can optionally provide `SENTINEL_SECRET_KEY` through the process environment to preserve sessions across restarts. Forms, rendered CSV content, and CSV exports use CSRF protection, HTML escaping, and formula-prefix escaping respectively.
+The application binds to `127.0.0.1` with debug mode disabled. SQLite stores hashed account passwords, and analyses, reports, investigation notes, and detection settings are scoped to each account. The application signs the local session with a random startup secret by default, so users log in again after restarting the server. Set `SENTINEL_SECRET_KEY` through the process environment to preserve sessions across restarts. Forms, rendered CSV content, and CSV exports use CSRF protection, HTML escaping, and formula-prefix escaping respectively.
 
 ## Run tests
 
 From the project folder:
 
 ~~~powershell
-& .\.venv\Scripts\python.exe -m pytest -q
+& .\.venv\Scripts\python.exe -m pytest -q tests
 ~~~
 
-Tests use temporary databases and models. They cover invalid uploads, source rows, each rule, exact time boundaries, model training and scoring, stored alerts, pagination, formula protection, and the complete upload-to-report flow.
+Tests use temporary databases and models. They cover upload and CSV regression checks, settings validation and snapshots, exact rolling-window boundaries, migration of legacy records, investigation status and note persistence, analysis-scoped timelines, escaping, PDF pagination, and PDF totals against the dashboard.

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Detection settings | CyberSentinel AI{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Detection settings</h1>
+  <p>Set the defaults for new analyses. Each analysis keeps the settings used when it ran.</p>
+</header>
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+{% if saved %}<div class="notice success-notice" role="status">Settings saved. New uploads will use these defaults.</div>{% endif %}
+<section class="card">
+  <h2>Rolling-window rules</h2>
+  <p>Choose which rules to use and how many matching attempts trigger each rule.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% include "_rule_fields.html" %}
+    <div class="form-footer footnote"><button class="button primary" type="submit">Save settings</button></div>
+  </form>
+</section>
+{% endblock %}

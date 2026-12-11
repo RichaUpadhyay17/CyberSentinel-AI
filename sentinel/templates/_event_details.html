@@ -1,0 +1,31 @@
+{% macro entity_link(event, kind) -%}
+  {% set value = event.ip_address if kind == 'ip' else event.username %}
+  <a class="text-link break" href="{{ analysis_url('entity_view', analysis_id=event.analysis_id, kind=kind, value=value) }}">{{ value }}</a>
+{%- endmacro %}
+
+{% macro reasons_list(event, link_context=false) -%}
+  {% if event.reasons %}
+    <ul class="reasons">
+      {% for alert in event.reasons %}
+        <li>
+          <strong>{{ alert.method }} · {{ alert.name }}</strong>
+          <p class="break">{{ alert.reason }}</p>
+          {% if link_context %}<a class="text-link" href="{{ analysis_url('alert_view', analysis_id=event.analysis_id, position=event.position, reason=alert.name) }}#context">View preceding events</a>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro investigation_badge(status) -%}
+  <span class="badge investigation-{{ status }}">{{ investigation_statuses[status] }}</span>
+{%- endmacro %}
+
+{% macro expandable_reasons(event, link_context=false) -%}
+  {% if event.reasons %}
+    <details class="event-reasons">
+      <summary>{{ event.reasons | length }} {{ 'reason' if event.reasons | length == 1 else 'reasons' }}</summary>
+      {{ reasons_list(event, link_context) }}
+    </details>
+  {% else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}

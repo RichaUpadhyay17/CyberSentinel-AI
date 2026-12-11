@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} | CyberSentinel AI Admin{% endblock %}
+{% block content %}
+<header class="page-heading with-actions">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if description %}<p>{{ description }}</p>{% endif %}
+  </div>
+  {% block actions %}{% endblock %}
+</header>
+{% for category, message in get_flashed_messages(with_categories=true) %}
+  <p class="notice success-notice" role="status">{{ message }}</p>
+{% endfor %}
+{% block admin_content %}{% endblock %}
+{% endblock %}
