@@ -82,7 +82,7 @@ You can start Flask before training. The dashboard explains how to enable the mi
 & .\.venv\Scripts\python.exe -m scripts.generate_baseline
 ~~~
 
-Runtime files are created in the ignored `instance/` folder. The dashboard and reports read from `analyses.sqlite3`. The training files are `synthetic_baseline.csv` and `isolation_forest.joblib`. The model artifact includes the trained estimator, feature names, parameters, dataset fingerprint and version, and the scikit-learn version. The app loads the artifact from its local model path and never accepts models through the upload form. Chart.js 4.5.1 is included locally with its MIT license, so the running app needs no internet access. [Chart.js integration documentation](https://www.chartjs.org/docs/latest/getting-started/integration).
+Runtime files default to the ignored `instance/` folder. `SENTINEL_RUNTIME_DIR` changes the directory for the app, migration, and training commands. The dashboard and reports read from `analyses.sqlite3`. The training files are `synthetic_baseline.csv` and `isolation_forest.joblib`. The model artifact includes the trained estimator, feature names, parameters, dataset fingerprint and version, and the scikit-learn version. The app loads the artifact from its local model path and never accepts models through the upload form. Chart.js 4.5.1 is included locally with its MIT license, so the running app needs no internet access. [Chart.js integration documentation](https://www.chartjs.org/docs/latest/getting-started/integration).
 
 ## Accepted CSV format
 
@@ -119,7 +119,33 @@ The activity chart uses summarization buckets to keep the timeline readable. Det
 4. **SQLite stores the results.** `sentinel/storage.py` migrates the database on startup and saves the analysis, events, and reasons in a single transaction. It stores investigation updates separately as a history of status changes and notes.
 5. **The browser and PDF display the results.** The templates render the dashboard and timelines. `sentinel/pdf_report.py` uses ReportLab to draw charts and paginate the flagged events. The dashboard and PDF use the same totals query.
 
-The application binds to `127.0.0.1` with debug mode disabled. SQLite stores hashed account passwords, and analyses, reports, investigation notes, and detection settings are scoped to each account. The application signs the local session with a random startup secret by default, so users log in again after restarting the server. Set `SENTINEL_SECRET_KEY` through the process environment to preserve sessions across restarts. Forms, rendered CSV content, and CSV exports use CSRF protection, HTML escaping, and formula-prefix escaping respectively.
+The local server binds to `127.0.0.1` with debug mode disabled. SQLite stores hashed account passwords, and analyses, reports, investigation notes, and detection settings are scoped to each account. The application signs the local session with a random startup secret by default, so users log in again after restarting the server. Set `SENTINEL_SECRET_KEY` through the process environment to preserve sessions across restarts. Forms, rendered CSV content, and CSV exports use CSRF protection, HTML escaping, and formula-prefix escaping respectively.
+
+## Deploy on Render
+
+Connect this repository to a Python web service on Render. Use the `main` branch and repository root. Set the **Build Command** to `pip install -r requirements.txt` and the **Start Command** to the following.
+
+```sh
+python -m scripts.start_render
+```
+
+The start command migrates SQLite and trains a synthetic Isolation Forest model if its artifact is missing. It then runs Gunicorn with one worker bound to `0.0.0.0:$PORT`. It preserves existing database records and model files. Set the HTTP health check path to `/login`.
+
+| Environment variable | Value |
+| --- | --- |
+| `PYTHON_VERSION` | `3.13.18` |
+| `SENTINEL_SECRET_KEY` | A private, stable random value. Generate it locally with `python -c "import secrets; print(secrets.token_hex(32))"` and store it in Render's Environment settings. Keep the same value across deploys to keep sessions valid. |
+| `SENTINEL_SECURE_COOKIE` | `1`. Render also enables secure cookies automatically. |
+| `SENTINEL_RUNTIME_DIR` | Leave unset on Free. Set `/var/data` only if a persistent disk is already mounted there, or use the disk's actual mount path. |
+| `SENTINEL_TRUSTED_HOSTS` | Optional comma-separated custom hostnames, such as `app.example.com`. Enter exact hostnames without schemes or ports. |
+| `SENTINEL_BOOTSTRAP_ADMIN_USERNAME` | Your chosen username for first-admin setup. |
+| `SENTINEL_BOOTSTRAP_ADMIN_PASSWORD` | A unique password of 12 to 128 characters, entered in Render's Environment settings. |
+
+Render supplies `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `PORT`. The app trusts its assigned hostname, any configured custom hosts, and loopback. With a verified custom domain, include it in `SENTINEL_TRUSTED_HOSTS` so Render's HTTP health checks can use it. Debug stays disabled. See [Render's Flask deployment guide](https://render.com/docs/deploy-flask) and [health check documentation](https://render.com/docs/health-checks).
+
+On the first deploy, set both bootstrap variables, then sign in at `/login` over HTTPS. Startup hashes the password and creates the account only when there is no administrator and the username is unused. If an administrator already exists, startup keeps the existing credentials. The bootstrap password is removed from the process environment before Gunicorn starts. Once you verify the login against persistent storage, remove both bootstrap variables from Render and deploy again. On a service with shell access, `python -m flask --app sentinel create-admin YOUR_USERNAME` also supports a hidden password prompt.
+
+Render Free has an ephemeral filesystem. A restart or redeploy can discard SQLite records and the model, and a fresh database needs first-admin setup again. Set the bootstrap variables again when needed. A persistent disk requires a paid service, and only files under the mount path persist. When moving an existing installation, stop its writers and back up SQLite, then put the existing `analyses.sqlite3` in the chosen runtime directory before startup. You can also copy its trusted local `isolation_forest.joblib` there. See [Render Free limitations](https://render.com/docs/free) and [persistent disk setup](https://render.com/docs/disks).
 
 ## Run tests
 

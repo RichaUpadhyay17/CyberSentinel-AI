@@ -6,11 +6,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import random
 
+from sentinel.config import BASELINE_NAME, runtime_directory
 from sentinel.ingest import COLUMNS
 
 
 SEED = 42
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "instance" / "synthetic_baseline.csv"
 
 
 def generate_baseline(path, seed=SEED, records=4000):
@@ -31,7 +31,7 @@ def generate_baseline(path, seed=SEED, records=4000):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--output", type=Path, default=runtime_directory() / BASELINE_NAME)
     options = parser.parse_args()
     generate_baseline(options.output)
     print(f"Synthetic baseline written to {options.output}")

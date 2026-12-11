@@ -159,7 +159,7 @@ def initialize(path):
 
 
 class AdditionalAdministratorError(ValueError):
-    """An administrator already holds the only administrator role."""
+    """An existing administrator prevents adding another."""
 
 
 def sole_admin_enabled(database):
@@ -198,9 +198,11 @@ def set_sole_admin(database, username, previous_username, password_hash):
     return account_id
 
 
-def create_account(database, username, password_hash, *, is_admin=False, update_existing=False):
+def create_account(database, username, password_hash, *, is_admin=False, update_existing=False, first_admin_only=False):
     with database:
         database.execute("BEGIN IMMEDIATE")
+        if first_admin_only and database.execute("SELECT 1 FROM accounts WHERE is_admin = 1 LIMIT 1").fetchone():
+            raise AdditionalAdministratorError("An administrator already exists.")
         if is_admin and sole_admin_enabled(database) and database.execute(
             "SELECT 1 FROM accounts WHERE is_admin = 1 AND username <> ?", (username,)
         ).fetchone():

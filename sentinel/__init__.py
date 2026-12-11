@@ -17,13 +17,13 @@ from .auth import (
     ACCOUNT_USERNAME, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
     active_admin_session, authenticate, csrf_token, end_session, start_admin_session, start_session, valid_csrf,
 )
+from .config import DATABASE_NAME, MODEL_NAME, ROOT, runtime_directory, trusted_hosts
 from .detection import RULE_LIMITS, RULES, RuleSettings, rule_alerts
 from .ingest import InvalidCSV, MAX_BYTES, parse_csv
 from .model import load_model, score_events
 from .pdf_report import build_pdf
 
 
-ROOT = Path(__file__).resolve().parents[1]
 PAGE_SIZE = 25
 DETECTION_LABELS = {
     "suspicious": "All flagged", "all": "All events", "rule": "Rules only",
@@ -80,16 +80,23 @@ def analysis_url(endpoint, **values):
 
 
 def create_app(config=None):
-    app = Flask(__name__, instance_path=str(ROOT / "instance"))
+    runtime = runtime_directory()
+    on_render = os.environ.get("RENDER") == "true"
+    secret_key = os.environ.get("SENTINEL_SECRET_KEY", "")
+    if on_render and len(secret_key.strip()) < 32:
+        raise RuntimeError("Set SENTINEL_SECRET_KEY to a private random value of at least 32 characters on Render.")
+
+    app = Flask(__name__, instance_path=str(runtime))
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("SENTINEL_SECRET_KEY") or secrets.token_hex(32),
+        DEBUG=False,
+        SECRET_KEY=secret_key or secrets.token_hex(32),
         MAX_CONTENT_LENGTH=MAX_BYTES + 128 * 1024,
         MAX_FORM_PARTS=12,
         SESSION_COOKIE_SAMESITE="Strict",
-        SESSION_COOKIE_SECURE=os.environ.get("SENTINEL_SECURE_COOKIE") == "1",
-        TRUSTED_HOSTS=["127.0.0.1", "localhost", "[::1]"],
-        DATABASE=ROOT / "instance" / "analyses.sqlite3",
-        MODEL_PATH=ROOT / "instance" / "isolation_forest.joblib",
+        SESSION_COOKIE_SECURE=on_render or os.environ.get("SENTINEL_SECURE_COOKIE") == "1",
+        TRUSTED_HOSTS=trusted_hosts(),
+        DATABASE=runtime / DATABASE_NAME,
+        MODEL_PATH=runtime / MODEL_NAME,
     )
     if config:
         app.config.update(config)
