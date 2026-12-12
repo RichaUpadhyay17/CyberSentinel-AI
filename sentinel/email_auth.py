@@ -1,6 +1,7 @@
 """Email verification and password recovery for workspace accounts."""
 
 from concurrent.futures import ThreadPoolExecutor
+from html import escape
 from hashlib import sha256
 from http.client import HTTPException, HTTPSConnection
 import json
@@ -41,24 +42,37 @@ def password_error(password, confirmation):
 
 def register_email_auth(app, database):
     public_url = app.config["PUBLIC_URL"].rstrip("/")
-    provider_key = app.config["RESEND_API_KEY"]
-    sender = app.config["MAIL_FROM"]
+    resend_key = app.config["RESEND_API_KEY"].strip()
+    brevo_key = app.config["BREVO_API_KEY"].strip()
+    sender = app.config["MAIL_FROM"].strip()
     if public_url:
         parsed = urlsplit(public_url)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
                 or parsed.path or parsed.query or parsed.fragment):
             raise RuntimeError("SENTINEL_PUBLIC_URL must be an HTTPS origin such as https://app.example.com.")
-    live_mail = bool(public_url and provider_key and sender)
+    live_mail = bool(public_url and sender and (brevo_key or resend_key))
     app.jinja_env.globals["account_email_enabled"] = live_mail
     workers = ThreadPoolExecutor(max_workers=2) if live_mail else None
 
-    def send_live_email(recipient, subject, body):
-        connection = HTTPSConnection("api.resend.com", timeout=8)
+    def send_live_email(recipient, subject, body, html_body):
+        headers = {"Content-Type": "application/json", "User-Agent": "CyberSentinelAI/1.0"}
+        if brevo_key:
+            host, path = "api.brevo.com", "/v3/smtp/email"
+            headers["api-key"] = brevo_key
+            payload = {
+                "sender": {"email": sender, "name": "CyberSentinel AI"},
+                "to": [{"email": recipient}],
+                "subject": subject,
+                "textContent": body,
+                "htmlContent": html_body,
+            }
+        else:
+            host, path = "api.resend.com", "/emails"
+            headers["Authorization"] = f"Bearer {resend_key}"
+            payload = {"from": sender, "to": [recipient], "subject": subject, "text": body}
+        connection = HTTPSConnection(host, timeout=8)
         try:
-            connection.request("POST", "/emails", json.dumps({
-                "from": sender, "to": [recipient], "subject": subject, "text": body,
-            }), {"Authorization": f"Bearer {provider_key}", "Content-Type": "application/json",
-                 "User-Agent": "CyberSentinelAI/1.0"})
+            connection.request("POST", path, json.dumps(payload), headers)
             response = connection.getresponse()
             if not 200 <= response.status < 300:
                 app.logger.warning("Account email provider returned HTTP %s.", response.status)
@@ -69,11 +83,19 @@ def register_email_auth(app, database):
 
     def send_email(recipient, purpose, code):
         endpoint, subject, minutes = EMAIL_TEMPLATES[purpose]
-        link = f"{public_url}{url_for(endpoint)}#{code}"
-        body = (f"Open this link to continue:\n{link}\n\n"
-                f"You can also paste this code into the form: {code}\n\n"
-                f"The code expires in {minutes} minutes. If you did not request this email, you can ignore it.")
-        workers.submit(send_live_email, recipient, subject, body)
+        link = f"{public_url}{url_for(endpoint)}"
+        expiry = (f"The code expires in {minutes} minutes. "
+                  "If you did not request this email, you can ignore it.")
+        if brevo_key:
+            # Brevo can rewrite email links for click tracking, so keep the code outside the URL.
+            instructions = f"Open {link} and paste this code into the form:\n\n{code}"
+            html_body = (f'<p><a href="{escape(link)}">Open CyberSentinel AI</a> and paste this code into the form.</p>'
+                         f"<p><code>{escape(code)}</code></p><p>{expiry}</p>")
+        else:
+            instructions = (f"Open this link to continue:\n{link}#{code}\n\n"
+                            f"You can also paste this code into the form: {code}")
+            html_body = None
+        workers.submit(send_live_email, recipient, subject, f"{instructions}\n\n{expiry}", html_body)
 
     def render_form(status=200, **context):
         return render_template("auth.html", password_min=MIN_PASSWORD_LENGTH, password_max=MAX_PASSWORD_LENGTH,

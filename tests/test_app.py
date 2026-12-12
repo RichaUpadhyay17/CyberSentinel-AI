@@ -48,7 +48,7 @@ def app(tmp_path, monkeypatch):
     app = create_app({"TESTING": True, "DATABASE": tmp_path / "test.sqlite3",
                       "MODEL_PATH": tmp_path / "test-model.joblib", "ALLOW_LOCAL_ACCOUNTS": True,
                       "PUBLIC_URL": "https://sentinel.example.test",
-                      "RESEND_API_KEY": "test-mail-key", "MAIL_FROM": "accounts@example.test"})
+                      "RESEND_API_KEY": "test-mail-key", "BREVO_API_KEY": "", "MAIL_FROM": "accounts@example.test"})
     app.extensions["test_mail"] = mail
     return app
 
@@ -225,9 +225,51 @@ def test_signup_requires_a_single_use_code_from_email(app):
         assert database.execute("SELECT local_only FROM accounts").fetchone()[0] == 0
 
 
+def test_brevo_account_emails_keep_codes_out_of_links(tmp_path, monkeypatch):
+    mail = Queue()
+
+    class BrevoConnection:
+        def __init__(self, host, timeout):
+            assert host == "api.brevo.com"
+
+        def request(self, method, path, body, headers):
+            assert method == "POST" and path == "/v3/smtp/email"
+            assert headers["api-key"] == "test-brevo-key" and "Authorization" not in headers
+            mail.put(json.loads(body))
+
+        def getresponse(self):
+            return SimpleNamespace(status=201)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(email_auth, "HTTPSConnection", BrevoConnection)
+    app = create_app({"TESTING": True, "DATABASE": tmp_path / "test.sqlite3",
+                      "PUBLIC_URL": "https://sentinel.example.test", "MAIL_FROM": "sender@example.test",
+                      "BREVO_API_KEY": "test-brevo-key", "RESEND_API_KEY": "test-resend-key"})
+    address = "analyst@example.test"
+    client = app.test_client()
+    for request_path, finish_path, next_path in (
+        ("/register", "/register/verify", "/upload"),
+        ("/forgot-password", "/reset-password", "/login"),
+    ):
+        requested = request_email(client, request_path, address)
+        assert requested.status_code == 303
+        message = mail.get(timeout=3)
+        assert message["sender"] == {"name": "CyberSentinel AI", "email": "sender@example.test"}
+        assert message["to"] == [{"email": address}]
+        link = f"https://sentinel.example.test{finish_path}"
+        assert f'href="{link}"' in message["htmlContent"]
+        code = re.search(r"<code>([A-Za-z0-9_-]{43})</code>", message["htmlContent"])[1]
+        assert f"\n\n{code}\n\n" in message["textContent"]
+        assert code.encode() not in client.get(requested.headers["Location"]).data
+        assert credentials(client, finish_path, code=code).headers["Location"] == next_path
+
+
 def test_unconfigured_account_email_shows_no_form_but_allows_login(tmp_path):
     app = create_app({"TESTING": True, "DATABASE": tmp_path / "test.sqlite3", "ALLOW_LOCAL_ACCOUNTS": True,
-                      "PUBLIC_URL": "https://sentinel.example.test", "RESEND_API_KEY": "", "MAIL_FROM": ""})
+                      "PUBLIC_URL": "https://sentinel.example.test", "RESEND_API_KEY": "",
+                      "BREVO_API_KEY": "", "MAIL_FROM": ""})
     client = app.test_client()
     login = client.get("/login")
     assert login.status_code == 200

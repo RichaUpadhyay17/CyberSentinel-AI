@@ -101,6 +101,7 @@ def create_app(config=None):
         ALLOW_LOCAL_ACCOUNTS=False,
         PUBLIC_URL=os.environ.get("SENTINEL_PUBLIC_URL") or (f"https://{render_host}" if on_render and render_host else ""),
         RESEND_API_KEY=os.environ.get("SENTINEL_RESEND_API_KEY", ""),
+        BREVO_API_KEY=os.environ.get("SENTINEL_BREVO_API_KEY", ""),
         MAIL_FROM=os.environ.get("SENTINEL_MAIL_FROM", ""),
     )
     if config:

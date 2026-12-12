@@ -143,14 +143,18 @@ The start command migrates SQLite and trains a synthetic Isolation Forest model 
 | `SENTINEL_BOOTSTRAP_ADMIN_USERNAME` | Your chosen username for first-admin setup. |
 | `SENTINEL_BOOTSTRAP_ADMIN_PASSWORD` | A unique password of 12 to 128 characters, entered in Render's Environment settings. |
 | `SENTINEL_RESEND_API_KEY` | Resend sending API key, stored in Render's Environment settings. Enables registration and password recovery when the sender is configured. |
-| `SENTINEL_MAIL_FROM` | Sender email address from your verified Resend domain, such as `accounts@example.com`. |
+| `SENTINEL_BREVO_API_KEY` | Brevo API key, stored in Render's Environment settings. When set, Brevo handles account email. |
+| `SENTINEL_MAIL_FROM` | Verified sender email address for the configured provider. Use the bare email address. |
 | `SENTINEL_PUBLIC_URL` | Optional HTTPS origin for email links. Defaults to the Render-provided service hostname. Set it when using a custom domain. |
 
 Render supplies `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `PORT`. The app trusts its assigned hostname, any configured custom hosts, and loopback. With a verified custom domain, include it in `SENTINEL_TRUSTED_HOSTS` so Render's HTTP health checks can use it. Debug stays disabled. See [Render's Flask deployment guide](https://render.com/docs/deploy-flask) and [health check documentation](https://render.com/docs/health-checks).
 
 On the first deploy, set both bootstrap variables, then sign in at `/login` over HTTPS. Startup hashes the password and creates the account only when there is no administrator and the username is unused. If an administrator already exists, startup keeps the existing credentials. The bootstrap password is removed from the process environment before Gunicorn starts. Once you verify the login against persistent storage, remove both bootstrap variables from Render and deploy again. On a service with shell access, `python -m flask --app sentinel create-admin YOUR_USERNAME` also supports a hidden password prompt.
 
-For public registration and recovery, [verify your sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and leave click tracking disabled for these emails. The app sends through Resend's HTTPS API, which works with Render Free's SMTP port restrictions. Account email returns an unavailable message until the delivery settings are present. Existing users can still log in.
+Both providers send over HTTPS, which works with Render Free's SMTP port restrictions. Account email is unavailable until the delivery settings are present. Existing users can still log in.
+
+- **Brevo:** [Verify a sender](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email), [create an API key](https://help.brevo.com/hc/en-us/articles/209467485-Create-and-manage-your-API-keys), and set `SENTINEL_BREVO_API_KEY` and `SENTINEL_MAIL_FROM`. Brevo can use its own sending domain for a verified Gmail sender. Users receive the website link and a separate one-time code. [Disable storing email previews](https://help.brevo.com/hc/en-us/articles/4415743225746-Configure-a-custom-retention-period-for-your-transactional-logs-and-email-previews) for account emails.
+- **Resend:** [Verify your sending domain](https://resend.com/docs/dashboard/domains/introduction), leave click tracking disabled, and set `SENTINEL_RESEND_API_KEY` and `SENTINEL_MAIL_FROM`.
 
 Render Free has an ephemeral filesystem. A restart or redeploy can discard SQLite records and the model, and a fresh database needs first-admin setup again. Set the bootstrap variables again when needed. A persistent disk requires a paid service, and only files under the mount path persist. When moving an existing installation, stop its writers and back up SQLite, then put the existing `analyses.sqlite3` in the chosen runtime directory before startup. You can also copy its trusted local `isolation_forest.joblib` there. See [Render Free limitations](https://render.com/docs/free) and [persistent disk setup](https://render.com/docs/disks).
 
