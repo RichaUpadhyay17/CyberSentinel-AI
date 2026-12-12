@@ -9,7 +9,7 @@
       <h1>{{ 'IP' if entity[0] == 'ip' else 'Username' }} investigation</h1>
       <p class="break">{{ entity[1] }} · {{ analysis.filename }}</p>
     {% else %}
-      <h1>Events &amp; alerts</h1>
+      <h1>{{ 'Alerts to review' if investigation == 'open' else 'Events & alerts' }}</h1>
       <p class="break">{{ analysis.filename }}</p>
     {% endif %}
   </div>
@@ -36,7 +36,7 @@
     </select></div>
     <div class="filter-field"><label for="investigation">Investigation status</label><select id="investigation" name="investigation">
       <option value="">Any status</option>
-      {% for key, label in investigation_statuses.items() %}<option value="{{ key }}"{% if investigation == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for key, label in investigation_filters.items() %}<option value="{{ key }}"{% if investigation == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></div>
     <div class="filter-field"><label for="status">Login status</label><select id="status" name="status">
       <option value="">Any status</option>

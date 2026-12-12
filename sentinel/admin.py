@@ -9,8 +9,8 @@ from werkzeug.security import generate_password_hash
 
 from . import storage
 from .auth import (
-    ACCOUNT_USERNAME, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
-    active_admin_session, authenticate, end_session, start_admin_session, valid_csrf,
+    ACCOUNT_USERNAME, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
+    active_admin_session, authenticate, end_session, normalize_email, start_admin_session, valid_csrf,
 )
 
 
@@ -40,7 +40,7 @@ AUDIT_COLUMNS = "SELECT h.*, COALESCE(u.username, 'CLI') AS actor"
 
 
 def text_filter(name="q"):
-    return request.args.get(name, "").strip()[:200]
+    return request.args.get(name, "").strip()[:MAX_EMAIL_LENGTH]
 
 
 def choice_filter(name, choices):
@@ -113,8 +113,8 @@ def register_admin(app, database, pagination, page_size):
         account = authenticate(connection, username, request.form.get("password", ""))
         if account and account["is_admin"] and start_admin_session(connection, account):
             return redirect(url_for("admin.index"), code=303)
-        return render_template("auth.html", username=username[:32],
-                               error="Incorrect administrator username or password."), 401
+        return render_template("auth.html", username=username[:MAX_EMAIL_LENGTH],
+                               error="Incorrect administrator credentials."), 401
 
     @admin.post("/logout")
     def logout():
@@ -382,7 +382,8 @@ def register_admin(app, database, pagination, page_size):
     @click.argument("username")
     def grant_admin(username):
         """Grant administrator access to an existing active account."""
-        validate_username(username)
+        if normalize_email(username) is None:
+            validate_username(username)
         with database() as connection:
             connection.execute("BEGIN IMMEDIATE")
             account = connection.execute(

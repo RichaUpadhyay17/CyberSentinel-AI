@@ -5,7 +5,7 @@
 {% block admin_content %}
 <section class="card" aria-label="Account records">
   <form class="admin-filters" method="get">
-    {{ field('q', 'Username', filters.q) }}
+    {{ field('q', 'Email or username', filters.q) }}
     {{ select('role', 'Role', filters.role, roles) }}
     {{ select('state', 'Account status', filters.state, states) }}
     <button class="button primary" type="submit">Apply filters</button>
@@ -15,7 +15,7 @@
     <p class="table-hint table-hint-admin">Scroll the table to see more columns.</p>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Accounts table">
       <table class="admin-records-table">
-        <thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Analyses</th></tr></thead>
+        <thead><tr><th scope="col">Email or username</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Analyses</th></tr></thead>
         <tbody>
         {% for row in records %}
           <tr>

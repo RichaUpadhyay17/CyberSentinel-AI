@@ -12,7 +12,7 @@ from sentinel.detection import RuleSettings
 from sentinel.ingest import parse_csv
 from sentinel.storage import connect, save_analysis
 
-from test_app import SAMPLES, app, credentials, metrics, registered_client, token, upload
+from test_app import SAMPLES, app, credentials, email_registered_client, metrics, registered_client, token, upload
 
 
 def grant_admin(app, username):
@@ -93,8 +93,7 @@ def test_setup_admin_updates_in_place_and_uses_shared_login(app):
     assert credentials(owner, "/login", "Owner", password=initial).headers["Location"] == "/admin/"
     assert owner.get("/admin/").status_code == 200
 
-    member = app.test_client()
-    assert credentials(member, "/register", "Member", role="admin", is_admin="1").headers["Location"] == "/upload"
+    member = registered_client(app, "Member")
     analysis = upload(member).headers["Location"]
     with member.session_transaction() as member_session:
         member_id = member_session["account_id"]
@@ -289,8 +288,8 @@ def test_bootstrap_admin_and_deactivation_invalidates_all_existing_sessions(app)
         blocked = root.post(target, data={"confirm": "yes", "csrf_token": root_csrf, field: value})
         assert blocked.status_code == 403 and b"last active administrator" in blocked.data
 
-    member = app.test_client()
-    assert credentials(member, "/register", "Member", is_admin="1", is_active="0", role="admin").status_code == 303
+    member_email = "member@example.test"
+    member = email_registered_client(app, member_email, is_admin="1", is_active="0", role="admin")
     path = upload(member, filename="members-only.csv").headers["Location"]
     assert member.get("/admin/").status_code == 403
     with member.session_transaction() as state:
@@ -299,9 +298,9 @@ def test_bootstrap_admin_and_deactivation_invalidates_all_existing_sessions(app)
     details = root.get(f"/admin/accounts/{member_id}").data
     assert b"members-only.csv" in details and b"password_hash" not in details and b"scrypt:" not in details
     assert b"members-only.csv" not in root.get(f"/admin/accounts/{root_id}").data
-    grant_admin(app, "Member")
+    grant_admin(app, member_email)
     admin_member = app.test_client()
-    assert credentials(admin_member, "/admin/login", "Member").status_code == 303
+    assert credentials(admin_member, "/admin/login", member_email).status_code == 303
     admin_cookie = admin_member.get_cookie("session").value
 
     status = f"/admin/accounts/{member_id}/status"
@@ -315,12 +314,12 @@ def test_bootstrap_admin_and_deactivation_invalidates_all_existing_sessions(app)
             member.set_cookie("session", stale_cookie)
             assert member.get("/admin/").headers["Location"] == "/admin/login"
         if state == "inactive":
-            assert credentials(member, "/login", "Member").status_code == 401
-            assert credentials(admin_member, "/admin/login", "Member").status_code == 401
-            assert b"Member" in root.get("/admin/accounts?state=inactive").data
+            assert credentials(member, "/login", member_email).status_code == 401
+            assert credentials(admin_member, "/admin/login", member_email).status_code == 401
+            assert member_email.encode() in root.get("/admin/accounts?state=inactive").data
             assert root.post(f"/admin/accounts/{root_id}/status",
                              data={"csrf_token": root_csrf, "state": "inactive", "confirm": "yes"}).status_code == 403
-    assert credentials(member, "/login", "Member").status_code == 303
+    assert credentials(member, "/login", member_email).status_code == 303
     assert member.get(path).status_code == 200
     history = root.get("/admin/audit").data
     for action in (b"Created administrator", b"Granted administrator access", b"Deactivated account", b"Activated account"):

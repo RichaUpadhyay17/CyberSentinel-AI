@@ -107,11 +107,8 @@ input::file-selector-button { background: var(--indigo-soft); color: var(--indig
 .rules { margin: 14px 0; padding-block: 9px; border-block: 1px solid var(--line); }
 .rules > p { margin-top: 7px; }
 summary { cursor: pointer; font-weight: 650; color: var(--accent); }
-.columns { display: flex; flex-wrap: wrap; gap: 5px; }
-.columns code { background: var(--indigo-soft); border: 1px solid var(--indigo-line); border-radius: 4px; padding: 3px 6px; }
 .form-footer, .actions, .pagination { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
 .form-footer p:empty { display: none; }
-.sample-actions { margin-top: 18px; padding-top: 13px; border-top: 1px solid var(--line); column-gap: 18px; font-size: .875rem; }
 .button { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; padding: 7px 13px; border: 1px solid transparent; border-radius: 7px; font-weight: 720; font-size: .875rem; text-decoration: none; cursor: pointer; text-align: center; }
 .button:disabled { opacity: .7; cursor: wait; }
 .primary { background: var(--accent); color: var(--panel); }

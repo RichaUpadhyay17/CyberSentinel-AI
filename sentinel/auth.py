@@ -2,30 +2,61 @@
 
 from hashlib import sha256
 from hmac import compare_digest
+from ipaddress import ip_address
 import re
 import secrets
 import time
+from urllib.parse import urlsplit
 
-from flask import request, session
+from flask import current_app, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
-ACCOUNT_USERNAME = re.compile(r"[a-zA-Z0-9_.-]{3,32}")
+MIN_USERNAME_LENGTH = 3
+MAX_USERNAME_LENGTH = 32
+USERNAME_CHARACTER = r"[A-Za-z0-9_.-]"
+ACCOUNT_USERNAME = re.compile(rf"{USERNAME_CHARACTER}{{{MIN_USERNAME_LENGTH},{MAX_USERNAME_LENGTH}}}")
+MAX_EMAIL_LENGTH = 254
+EMAIL_LOCAL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
+EMAIL_DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 128
 ADMIN_SESSION_SECONDS = 8 * 60 * 60
 
 
+def normalize_email(address):
+    local, separator, domain = address.partition("@")
+    labels = domain.split(".")
+    if (separator and len(address) <= MAX_EMAIL_LENGTH and len(local) <= 64 and EMAIL_LOCAL.fullmatch(local)
+            and len(labels) >= 2 and all(EMAIL_DOMAIN.fullmatch(label) for label in labels)):
+        return address.lower()
+    return None
+
+
+def local_account_mode():
+    config = current_app.config
+    return (config["LOCAL_MAIL_OUTBOX"]
+            and not (config["PUBLIC_URL"] or config["RESEND_API_KEY"] or config["MAIL_FROM"])
+            and request.remote_addr is not None and ip_address(request.remote_addr).is_loopback
+            and urlsplit(f"//{request.host}").hostname in {"127.0.0.1", "localhost", "::1"})
+
+
 def authenticate(database, username, password):
-    if not ACCOUNT_USERNAME.fullmatch(username) or not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
+    if not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
         return None
+    if not ACCOUNT_USERNAME.fullmatch(username):
+        username = normalize_email(username)
+        if username is None:
+            return None
     account = database.execute(
-        "SELECT id, password_hash, is_admin, is_active, session_version FROM accounts WHERE username = ?", (username,)
+        "SELECT id, password_hash, is_admin, is_active, session_version, local_only FROM accounts WHERE username = ?",
+        (username,),
     ).fetchone()
     if account is None:
         # Use the same hashing work for an unknown username.
         generate_password_hash(password)
-    elif check_password_hash(account["password_hash"], password) and account["is_active"]:
+    elif (check_password_hash(account["password_hash"], password) and account["is_active"]
+          and (not account["local_only"] or local_account_mode())):
         return account
     return None
 

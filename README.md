@@ -16,7 +16,9 @@ python -m venv .venv
 & .\.venv\Scripts\python.exe app.py
 ~~~
 
-Open [CyberSentinel AI](http://127.0.0.1:5000/) and select **Register** to create a local account. After signing in, download the suspicious sample from the upload page, choose the file, and select **Run analysis**. **Analysis history** reopens your previous runs. Press **Ctrl+C** in PowerShell to stop the server.
+Open [CyberSentinel AI](http://127.0.0.1:5000/) and select **Register**. Enter an email, password and confirmation, then select **Create account**. Accounts created this way are for the local workspace. Hosted registration requires email verification. On **Upload CSV**, choose a UTF-8 login log with the required columns and select **Run analysis**. **Analysis history** reopens your previous runs. Press **Ctrl+C** in PowerShell to stop the server.
+
+Local accounts can reset their password from **Forgot password?** using the link shown on the page and saved to `instance\mail-outbox`. Hosted accounts get their reset links by email. Existing username accounts can still sign in and retain access to their analyses.
 
 ### Upgrade an existing installation
 
@@ -52,13 +54,13 @@ To create the first administrator, run the following command from the project fo
 & .\.venv\Scripts\python.exe -m flask --app sentinel create-admin your_username
 ~~~
 
-To promote an existing active account, use its current username.
+To promote an existing active account, use its current username or verified email address.
 
 ~~~powershell
 & .\.venv\Scripts\python.exe -m flask --app sentinel grant-admin your_username
 ~~~
 
-SQLite schema version 4 preserves existing roles, accounts, analyses, detection results and investigations. Existing accounts start active. The migration runs on startup and before administrator commands.
+SQLite schema version 6 distinguishes accounts created locally from hosted accounts. The migration preserves existing accounts, roles, analyses and investigations. It invalidates outstanding verification and reset codes issued by the earlier local preview flow. The migration runs on startup and before administrator commands.
 
 - **Dashboard** shows stored uploads, recent analyses and alerts, upload activity over 30 days, and disjoint counts for rules-only, ML-only, and overlapping detections. An accepted upload produces one analysis. A flagged event needs review before it can be confirmed as a threat.
 - **Accounts** shows user details and analysis history and supports role and account-status changes. The last active administrator must remain active and retain the administrator role.
@@ -71,7 +73,7 @@ For an HTTPS deployment, set `SENTINEL_SECURE_COOKIE=1` before starting Flask an
 ### Investigate and report
 
 1. Open **Settings** to save the rolling-window length, thresholds and rule switches for future uploads. For a one-time change, expand **Configure detection rules** in the upload form and select **Use these settings for this upload**.
-2. Open **View alerts** and select a status badge to update an alert or add a note. Use **Investigation status** to filter flagged events by their current status. History shows when changes and notes were saved in UTC. Detection totals include every originally flagged event, regardless of investigation status.
+2. Open **Review alerts** to see new and in-progress investigations. Select a status badge to update an alert or add a note. Resolved alerts and false positives leave the review queue and remain available through the **Investigation status** filter. Detection totals include every originally flagged event, regardless of investigation status.
 3. Select an IP or username in the results to open its timeline for that analysis. The totals summarize the selected IP or username. Search and filter the paginated timeline by login outcome, detection method, and investigation status.
 4. Select **View preceding events** below a detection reason to see the earlier records in that reason's rolling window. The detected event is shown above the paginated UTC timeline.
 5. Select **Download PDF** on the dashboard for the stored counts, settings, model details, charts, and flagged events with their current investigation statuses. The PDF shows Unicode code points for characters outside its embedded font. **All events CSV** and **Flagged CSV** retain the original text.
@@ -140,10 +142,15 @@ The start command migrates SQLite and trains a synthetic Isolation Forest model 
 | `SENTINEL_TRUSTED_HOSTS` | Optional comma-separated custom hostnames, such as `app.example.com`. Enter exact hostnames without schemes or ports. |
 | `SENTINEL_BOOTSTRAP_ADMIN_USERNAME` | Your chosen username for first-admin setup. |
 | `SENTINEL_BOOTSTRAP_ADMIN_PASSWORD` | A unique password of 12 to 128 characters, entered in Render's Environment settings. |
+| `SENTINEL_RESEND_API_KEY` | Resend sending API key, stored in Render's Environment settings. Enables registration and password recovery when the sender is configured. |
+| `SENTINEL_MAIL_FROM` | Sender email address from your verified Resend domain, such as `accounts@example.com`. |
+| `SENTINEL_PUBLIC_URL` | Optional HTTPS origin for email links. Defaults to the Render-provided service hostname. Set it when using a custom domain. |
 
 Render supplies `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `PORT`. The app trusts its assigned hostname, any configured custom hosts, and loopback. With a verified custom domain, include it in `SENTINEL_TRUSTED_HOSTS` so Render's HTTP health checks can use it. Debug stays disabled. See [Render's Flask deployment guide](https://render.com/docs/deploy-flask) and [health check documentation](https://render.com/docs/health-checks).
 
 On the first deploy, set both bootstrap variables, then sign in at `/login` over HTTPS. Startup hashes the password and creates the account only when there is no administrator and the username is unused. If an administrator already exists, startup keeps the existing credentials. The bootstrap password is removed from the process environment before Gunicorn starts. Once you verify the login against persistent storage, remove both bootstrap variables from Render and deploy again. On a service with shell access, `python -m flask --app sentinel create-admin YOUR_USERNAME` also supports a hidden password prompt.
+
+For public registration and recovery, [verify your sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and leave click tracking disabled for these emails. The app sends through Resend's HTTPS API, which works with Render Free's SMTP port restrictions. Account email returns an unavailable message until the delivery settings are present. Existing users can still log in.
 
 Render Free has an ephemeral filesystem. A restart or redeploy can discard SQLite records and the model, and a fresh database needs first-admin setup again. Set the bootstrap variables again when needed. A persistent disk requires a paid service, and only files under the mount path persist. When moving an existing installation, stop its writers and back up SQLite, then put the existing `analyses.sqlite3` in the chosen runtime directory before startup. You can also copy its trusted local `isolation_forest.joblib` there. See [Render Free limitations](https://render.com/docs/free) and [persistent disk setup](https://render.com/docs/disks).
 

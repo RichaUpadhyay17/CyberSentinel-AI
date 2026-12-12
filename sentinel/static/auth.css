@@ -107,15 +107,14 @@
 .password-toggle:hover { background: var(--auth-teal-soft); }
 .password-toggle:focus-visible { outline-offset: -2px; }
 
-.auth-hint, .auth-field-error { font-size: .8125rem; }
-.auth-hint { color: var(--auth-muted); }
-.auth-field-error, .auth-error { color: var(--auth-error); font-weight: 650; }
 .auth-error {
   border: 1px solid #edc3cf;
   border-radius: 8px;
   padding: 10px 12px;
   background: #fff1f4;
+  color: var(--auth-error);
   font-size: .875rem;
+  font-weight: 650;
 }
 .auth-form .auth-submit {
   width: 100%;
@@ -137,6 +136,109 @@
   text-align: center;
 }
 .auth-switch a { font-weight: 700; }
+.auth-form-link { justify-self: end; font-size: .875rem; font-weight: 650; }
+.auth-status-message { margin-top: 12px; margin-bottom: 0; }
+.auth-local-link .button { margin-top: 10px; color: #fff; }
+
+.auth-shell .registration-page {
+  --auth-primary: #3451cf;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(20px, 4vh, 40px);
+  max-width: 1032px;
+  padding-top: clamp(18px, 4vh, 40px);
+}
+
+.registration-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  color: var(--auth-muted);
+  font-size: .875rem;
+}
+
+.registration-page .registration-header .auth-brand { width: clamp(145px, 26vw, 210px); }
+.registration-header p a { margin-inline-start: 4px; font-weight: 720; }
+
+.registration-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--auth-line);
+  border-radius: 22px;
+  background: var(--auth-card);
+  box-shadow: 0 20px 60px #26335812, 0 3px 10px #2633580a;
+}
+
+.registration-layout .auth-card {
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  padding: clamp(26px, 4.5vw, 50px);
+  box-shadow: none;
+}
+
+.registration-layout .auth-form { gap: 14px; }
+.registration-layout .auth-field input { border-color: #b1bfd2; }
+.registration-layout .auth-field input:focus-visible { outline-offset: 2px; }
+.registration-layout .auth-field input[aria-invalid="true"] { border-color: var(--auth-error); }
+.registration-layout .auth-submit { margin-top: 4px; }
+.registration-layout .auth-submit:hover:enabled { background: #273ca5; }
+
+.auth-shell .local-signup-page { max-width: 590px; }
+.local-signup-page .registration-layout { grid-template-columns: minmax(0, 1fr); }
+.local-signup-page .registration-layout .auth-card { padding: clamp(22px, 5vw, 38px); }
+
+.registration-feedback {
+  min-height: 1.25em;
+  color: var(--auth-muted);
+  font-size: .8125rem;
+}
+
+.registration-feedback[data-state="error"] { color: var(--auth-error); font-weight: 650; }
+.registration-feedback[data-state="success"] { color: var(--auth-teal); font-weight: 650; }
+
+.registration-overview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 26px;
+  min-width: 0;
+  padding: clamp(26px, 4.5vw, 46px);
+  background: linear-gradient(155deg, #1b2a50, #152645 57%, #0c3e46);
+  color: #fff;
+}
+
+.registration-overview h2 { max-width: 15ch; font-size: clamp(1.6rem, 3.1vw, 2.35rem); line-height: 1.15; }
+.registration-overview p { margin-top: 12px; color: #d8e6f6; }
+
+.registration-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 158px;
+  border: 1px solid #d8e6f638;
+  border-radius: 16px;
+  background:
+    repeating-radial-gradient(circle at center, transparent 0 29px, #a9cddc32 30px 31px, transparent 32px 39px),
+    linear-gradient(115deg, #c2b6ff13, #72f0d31a);
+}
+
+.registration-mark {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 1px solid #d8e6f6;
+  border-radius: 20px;
+  background: #f5f8ff;
+  box-shadow: 0 8px 24px #0713246b;
+}
+
+.registration-mark img { display: block; width: 49px; height: auto; }
 
 @media (max-width: 750px) {
   .auth-shell .auth-page {
@@ -156,4 +258,11 @@
   .auth-brand-description { margin-top: 9px; max-width: none; font-size: .9375rem; }
   .auth-illustration { display: none; }
   .auth-card { padding: clamp(20px, 5.5vw, 30px); border-radius: 16px; }
+}
+
+@media (max-width: 700px) {
+  .auth-shell .registration-page { max-width: 500px; }
+  .registration-layout { grid-template-columns: minmax(0, 1fr); border-radius: 16px; }
+  .registration-layout .auth-card { padding: clamp(20px, 5.5vw, 34px); }
+  .registration-overview { display: none; }
 }

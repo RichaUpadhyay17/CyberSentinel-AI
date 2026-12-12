@@ -8,18 +8,18 @@ import os
 from pathlib import Path
 import secrets
 
-from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
-from werkzeug.security import generate_password_hash
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
 from . import storage
 from .admin import register_admin
 from .auth import (
-    ACCOUNT_USERNAME, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
-    active_admin_session, authenticate, csrf_token, end_session, start_admin_session, start_session, valid_csrf,
+    MAX_EMAIL_LENGTH, active_admin_session, authenticate, csrf_token, end_session, local_account_mode, start_admin_session,
+    start_session, valid_csrf,
 )
-from .config import DATABASE_NAME, MODEL_NAME, ROOT, runtime_directory, trusted_hosts
+from .config import DATABASE_NAME, MODEL_NAME, runtime_directory, trusted_hosts
 from .detection import RULE_LIMITS, RULES, RuleSettings, rule_alerts
-from .ingest import InvalidCSV, MAX_BYTES, parse_csv
+from .email_auth import PUBLIC_ENDPOINTS, register_email_auth
+from .ingest import InvalidCSV, MAX_BYTES, MAX_RECORDS, parse_csv
 from .model import load_model, score_events
 from .pdf_report import build_pdf
 
@@ -87,6 +87,7 @@ def create_app(config=None):
         raise RuntimeError("Set SENTINEL_SECRET_KEY to a private random value of at least 32 characters on Render.")
 
     app = Flask(__name__, instance_path=str(runtime))
+    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
     app.config.from_mapping(
         DEBUG=False,
         SECRET_KEY=secret_key or secrets.token_hex(32),
@@ -97,9 +98,15 @@ def create_app(config=None):
         TRUSTED_HOSTS=trusted_hosts(),
         DATABASE=runtime / DATABASE_NAME,
         MODEL_PATH=runtime / MODEL_NAME,
+        LOCAL_MAIL_OUTBOX=False,
+        PUBLIC_URL=os.environ.get("SENTINEL_PUBLIC_URL") or (f"https://{render_host}" if on_render and render_host else ""),
+        RESEND_API_KEY=os.environ.get("SENTINEL_RESEND_API_KEY", ""),
+        MAIL_FROM=os.environ.get("SENTINEL_MAIL_FROM", ""),
     )
     if config:
         app.config.update(config)
+    if on_render:
+        app.config["LOCAL_MAIL_OUTBOX"] = False
     database_path = Path(app.config["DATABASE"])
     database_path.parent.mkdir(parents=True, exist_ok=True)
     storage.initialize(database_path)
@@ -108,6 +115,8 @@ def create_app(config=None):
         if "database" not in g:
             g.database = storage.connect(database_path)
         return g.database
+
+    register_email_auth(app, database)
 
     @app.teardown_appcontext
     def close_connection(_error):
@@ -142,10 +151,11 @@ def create_app(config=None):
         g.admin_authorized = False
         if account_id is not None:
             g.account = database().execute(
-                "SELECT id, username, is_admin, session_version FROM accounts WHERE id = ? AND is_active = 1",
+                "SELECT id, username, is_admin, session_version, local_only FROM accounts WHERE id = ? AND is_active = 1",
                 (account_id,),
             ).fetchone()
-            if g.account is None or g.account["session_version"] != session.get("account_version", 0):
+            if (g.account is None or g.account["session_version"] != session.get("account_version", 0)
+                    or (g.account["local_only"] and not local_account_mode())):
                 session.clear()
                 g.account = None
         token = session.get("admin_token")
@@ -154,7 +164,8 @@ def create_app(config=None):
             if not g.admin_authorized:
                 session.clear()
                 g.account = None
-        if g.account or request.blueprint == "admin" or request.endpoint in (None, "index", "static", "login", "register"):
+        if (g.account or request.blueprint == "admin" or request.endpoint in PUBLIC_ENDPOINTS
+                or request.endpoint in (None, "index", "static", "login")):
             return
         if request.accept_mimetypes.best == "application/json":
             return jsonify(errors=["Log in to continue."]), 401
@@ -181,33 +192,7 @@ def create_app(config=None):
                 return redirect(url_for("upload"), code=303)
             if start_admin_session(connection, account):
                 return redirect(url_for("admin.index"), code=303)
-        return render_template("auth.html", username=username[:32], error="Incorrect username or password."), 401
-
-    @app.route("/register", methods=["GET", "POST"])
-    def register():
-        if g.account:
-            return redirect(url_for("upload"), code=303)
-        if request.method == "GET":
-            return render_template("auth.html")
-        if not valid_csrf():
-            return render_template("auth.html", error="The form expired. Enter your details and try again."), 400
-
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "")
-        if not ACCOUNT_USERNAME.fullmatch(username):
-            field, error = "username", "Use 3 to 32 letters, numbers, dots, hyphens, or underscores."
-        elif not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
-            field, error = "password", "Enter a password with 12 to 128 characters."
-        elif password != request.form.get("confirm_password"):
-            field, error = "confirm_password", "The passwords must match."
-        else:
-            account_id = storage.create_account(database(), username, generate_password_hash(password))
-            if account_id is not None:
-                start_session(database(), account_id)
-                return redirect(url_for("upload"), code=303)
-            return render_template("auth.html", username=username,
-                                   field_errors={"username": "That username is already taken."}), 409
-        return render_template("auth.html", username=username[:32], field_errors={field: error}), 400
+        return render_template("auth.html", username=username[:MAX_EMAIL_LENGTH], error="Incorrect email, username, or password."), 401
 
     @app.post("/logout")
     def logout():
@@ -221,7 +206,7 @@ def create_app(config=None):
             return jsonify(errors=errors), status
         return render_template("upload.html", errors=errors, override=override,
                                settings=settings or asdict(storage.load_settings(database(), g.account["id"])),
-                               max_bytes=MAX_BYTES,
+                               max_bytes=MAX_BYTES, max_records=MAX_RECORDS,
                                model_ready=Path(app.config["MODEL_PATH"]).is_file()), status
 
     @app.route("/settings", methods=["GET", "POST"])
@@ -247,6 +232,8 @@ def create_app(config=None):
     def security_headers(response):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
+        if request.endpoint in PUBLIC_ENDPOINTS:
+            response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -305,18 +292,16 @@ def create_app(config=None):
             return upload_page(["The upload exceeds the 10 MB file limit."], 413)
         return error
 
-    @app.get("/samples/<kind>.csv")
-    def sample(kind):
-        if kind not in ("normal", "suspicious"):
-            abort(404)
-        return send_from_directory(ROOT / "samples", kind + ".csv", as_attachment=True)
-
     @app.get("/analyses/<int:analysis_id>")
     def dashboard(analysis_id):
         analysis = get_analysis(analysis_id)
         totals, ips, timeline, bucket_seconds = storage.dashboard_data(database(), analysis_id)
         where, values = storage.event_query(analysis_id, "suspicious")
         recent = list(storage.fetch_events(database(), where, values, limit=5, newest_first=True))
+        open_alerts = 0
+        if totals["suspicious"]:
+            where, values = storage.event_query(analysis_id, "suspicious", investigation="open")
+            open_alerts = storage.count_events(database(), where, values)
         log_range = [
             datetime.fromtimestamp(totals[key], timezone.utc) for key in ("earliest", "latest")
         ] if totals["total"] else []
@@ -324,7 +309,7 @@ def create_app(config=None):
                   "ips": [dict(ip) for ip in ips]}
         return render_template("dashboard.html", analysis=analysis, totals=totals, ips=ips, timeline=timeline,
                                charts=charts, interval=interval_label(bucket_seconds), log_range=log_range,
-                               recent=recent, ml_available=bool(totals["scored"] or totals["ml"]),
+                               recent=recent, open_alerts=open_alerts, ml_available=bool(totals["scored"] or totals["ml"]),
                                settings=asdict(storage.analysis_settings(analysis)))
 
     @app.get("/analyses/<int:analysis_id>/events")
@@ -359,7 +344,7 @@ def create_app(config=None):
             status = ""
         search = request.args.get("q", "").strip()[:200]
         investigation = request.args.get("investigation", "")
-        if investigation not in storage.INVESTIGATION_STATUSES:
+        if investigation not in storage.INVESTIGATION_FILTERS:
             investigation = ""
         where, values = storage.event_query(analysis["id"], detection, status, search, investigation, entity)
         count = storage.count_events(database(), where, values)
@@ -371,6 +356,7 @@ def create_app(config=None):
         return render_template("events.html", analysis=analysis, events=events, filters=DETECTION_LABELS,
                                detection=detection, status=status, search=search, count=count,
                                offset=offset, page=page, pages=pages, investigation=investigation,
+                               investigation_filters=storage.INVESTIGATION_FILTERS,
                                entity=entity, totals=totals, list_args=list_args)
 
     @app.route("/analyses/<int:analysis_id>/alerts/<int:position>", methods=["GET", "POST"])

@@ -4,11 +4,10 @@
 {% block content %}
 <header class="page-heading">
   <h1>Analyse login activity</h1>
-  <p>Upload a CSV of login records to see login outcomes and review unusual activity.</p>
+  <p>Upload a login CSV to flag unusual activity for review.</p>
 </header>
 <div class="upload-grid">
-  <section class="card" aria-labelledby="upload-heading">
-    <h2 id="upload-heading">Login records</h2>
+  <section class="card" aria-label="Upload login records">
     <section class="notice error" id="upload-errors" tabindex="-1" aria-labelledby="validation-heading"{% if not errors %} hidden{% endif %}>
       <h3 id="validation-heading">The upload could not be analysed</h3>
       <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
@@ -20,8 +19,8 @@
         <div class="file-picker">
           <svg class="upload-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
           <div>
-            <label for="file" data-file-label>Choose a CSV file</label>
-            <p class="muted" data-drop-hint hidden>Drop your CSV here or browse for a file.</p>
+            <label for="file" data-file-label>Login CSV</label>
+            <p class="muted" data-drop-hint hidden>Drop your file here or browse for it below.</p>
           </div>
         </div>
         <input type="file" id="file" name="file" accept=".csv,text/csv" aria-describedby="file-limits file-error" required>
@@ -32,11 +31,11 @@
             <button class="button secondary" type="button" data-remove-file>Remove <span class="sr-only">CSV file</span></button>
           </div>
         </div>
-        <small id="file-limits">UTF-8 CSV · Up to 10 MiB and 50,000 records</small>
+        <small id="file-limits">UTF-8 CSV · Up to {{ max_bytes // (1024 * 1024) }} MiB and {{ "{:,}".format(max_records) }} records</small>
         <p class="file-error" id="file-error" role="alert"></p>
       </div>
       <p class="sr-only" data-file-status role="status"></p>
-      <details class="rules"{% if errors %} open{% endif %}>
+      <details class="rules"{% if override %} open{% endif %}>
         <summary>Configure detection rules</summary>
         <p class="muted">Uploads use your saved <a href="{{ url_for('settings') }}">detection settings</a> by default.</p>
         <label class="inline-check"><input type="checkbox" name="override_rules" value="1"{% if override %} checked{% endif %}> Use these settings for this upload</label>
@@ -49,27 +48,20 @@
     </form>
   </section>
   <div class="stack">
-    <section class="card format-card">
-      <h2>CSV format</h2>
-      <p class="columns"><code>timestamp</code><code>username</code><code>ip_address</code><code>status</code></p>
+    <section class="card">
+      <h2>Required CSV columns</h2>
       <dl class="format-list">
-        <div><dt>Timestamp</dt><dd>Use ISO 8601. Times without an offset are treated as UTC.</dd></div>
-        <div><dt>Login status</dt><dd>Use <code>success</code> or <code>failed</code>.</dd></div>
+        <div><dt><code>timestamp</code></dt><dd>ISO 8601, for example <code>2025-01-06T09:00:00Z</code>.</dd></div>
+        <div><dt><code>username</code></dt><dd>Account name from the login record.</dd></div>
+        <div><dt><code>ip_address</code></dt><dd>IPv4 or IPv6 address.</dd></div>
+        <div><dt><code>status</code></dt><dd><code>success</code> or <code>failed</code>.</dd></div>
       </dl>
-      <div class="actions sample-actions">
-        <a href="{{ url_for('sample', kind='suspicious') }}">Flagged activity sample</a>
-        <a href="{{ url_for('sample', kind='normal') }}">Normal activity sample</a>
-      </div>
     </section>
+    {% if not model_ready %}
     <section class="notice">
-      <h2>Detection model</h2>
-      {% if model_ready %}
-        <p>The local Isolation Forest model uses synthetic demonstration data. An alert is a prompt for investigation.</p>
-      {% else %}
-        <p>Rules are available. Machine learning scores require a trained local model.</p>
-        <p><a href="{{ url_for('about') }}#machine-learning">About the detection model</a></p>
-      {% endif %}
+      <p><strong>Rules-only analysis.</strong> <a href="{{ url_for('about') }}#machine-learning">About anomaly scoring</a></p>
     </section>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

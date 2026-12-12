@@ -31,7 +31,10 @@ if (authForm) {
     toggle.addEventListener('click', () => setPasswordVisibility(toggle, input, input.type === 'password'));
   }
 
+  if (authForm.hasAttribute('data-password-setup')) enablePasswordSetup(authForm);
+
   authForm.addEventListener('submit', event => {
+    if (event.defaultPrevented) return;
     if (submitting) {
       event.preventDefault();
       return;
@@ -53,6 +56,75 @@ if (authForm) {
   });
 
   authForm.querySelector('[aria-invalid="true"], [data-auth-error]')?.focus();
+}
+
+function enablePasswordSetup(form) {
+  const code = form.elements.namedItem('code');
+  const password = form.elements.namedItem('password');
+  const confirmation = form.elements.namedItem('confirm_password');
+  const fields = [password, confirmation];
+  const reviewed = new Set(fields.filter(input => input.hasAttribute('aria-invalid')));
+  const edited = new Set();
+  const emailCode = window.location.hash.slice(1);
+  if (code && /^[A-Za-z0-9_-]{43}$/.test(emailCode)) {
+    code.value = emailCode;
+    code.closest('.auth-field').hidden = true;
+    history.replaceState(null, '', window.location.pathname);
+  }
+
+  function passwordLengthIsValid() {
+    const length = [...password.value].length;
+    return length >= Number(password.dataset.minLength) && length <= Number(password.dataset.maxLength);
+  }
+
+  function fieldIssue(input) {
+    if (input === password && !passwordLengthIsValid()) {
+      return `Use ${password.dataset.minLength} to ${password.dataset.maxLength} characters.`;
+    }
+    if (input === confirmation) {
+      if (!confirmation.value) return 'Re-enter your password.';
+      if (passwordLengthIsValid() && confirmation.value !== password.value) return 'The passwords must match.';
+    }
+    return '';
+  }
+
+  function updateFeedback(input) {
+    const feedback = document.getElementById(`${input.id}-feedback`);
+    const error = reviewed.has(input) ? fieldIssue(input) : '';
+    let success = '';
+    if (input === password && passwordLengthIsValid()) success = 'Length requirement met.';
+    if (input === confirmation && passwordLengthIsValid() && confirmation.value === password.value) {
+      success = 'Passwords match.';
+    }
+    if (error) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+    feedback.dataset.state = error ? 'error' : success ? 'success' : '';
+    const message = error || success || feedback.dataset.hint;
+    if (feedback.textContent !== message) feedback.textContent = message;
+  }
+
+  for (const input of fields) {
+    input.addEventListener('input', () => {
+      edited.add(input);
+      updateFeedback(input);
+      if (input === password && confirmation.value) updateFeedback(confirmation);
+    });
+    input.addEventListener('blur', () => {
+      if (!edited.has(input)) return;
+      reviewed.add(input);
+      updateFeedback(input);
+    });
+  }
+  form.addEventListener('submit', event => {
+    const firstInvalid = fields.find(input => fieldIssue(input));
+    if (!firstInvalid) return;
+    event.preventDefault();
+    for (const input of fields) {
+      reviewed.add(input);
+      updateFeedback(input);
+    }
+    firstInvalid.focus();
+  });
 }
 
 const upload = document.querySelector('[data-upload]');

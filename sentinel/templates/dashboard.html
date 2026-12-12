@@ -22,17 +22,19 @@
         {% endif %}
         <a class="button secondary" href="{{ url_for('admin.delete_analysis', analysis_id=analysis.id) }}">Delete analysis</a>
       {% endif %}
-      {% if totals.suspicious %}
+      {% if open_alerts %}
+        <a class="button primary" href="{{ analysis_url('events_view', analysis_id=analysis.id, investigation='open') }}">Review alerts ({{ "{:,}".format(open_alerts) }})</a>
+      {% elif totals.suspicious %}
         <a class="button primary" href="{{ analysis_url('events_view', analysis_id=analysis.id) }}">View alerts</a>
       {% else %}
         <a class="button primary" href="{{ analysis_url('events_view', analysis_id=analysis.id, detection='all') }}">View events</a>
       {% endif %}
+      <a class="button secondary" href="{{ analysis_url('pdf_report', analysis_id=analysis.id) }}">Download PDF</a>
       <details class="export-menu" data-export-menu>
-        <summary class="button secondary">Export report</summary>
+        <summary class="button secondary">{{ 'More exports' if request.blueprint == 'admin' else 'Export CSV' }}</summary>
         <ul class="export-links">
           <li><a href="{{ analysis_url('report', analysis_id=analysis.id, kind='all') }}">All events CSV</a></li>
           <li><a href="{{ analysis_url('report', analysis_id=analysis.id, kind='suspicious') }}">Flagged CSV</a></li>
-          <li><a href="{{ analysis_url('pdf_report', analysis_id=analysis.id) }}">Download PDF</a></li>
           {% if request.blueprint == 'admin' %}
             <li><a href="{{ url_for('admin.preview_report', analysis_id=analysis.id) }}">View PDF</a></li>
           {% endif %}

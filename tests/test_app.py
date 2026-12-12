@@ -1,12 +1,16 @@
 import csv
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
 import re
+from threading import Event
 
 from pypdf import PdfReader
 import pytest
+from werkzeug.security import generate_password_hash
 
 from scripts.generate_baseline import generate_baseline
 from scripts.train_model import train_model
@@ -14,7 +18,7 @@ from sentinel import create_app, safe_cell
 from sentinel.detection import RuleSettings
 from sentinel.ingest import COLUMNS, MAX_BYTES, parse_csv
 from sentinel.model import load_model
-from sentinel.storage import SCHEMA, connect, save_analysis
+from sentinel.storage import SCHEMA, connect, create_account, save_analysis
 
 HEADER = ",".join(COLUMNS) + "\n"
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
@@ -23,7 +27,7 @@ SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 @pytest.fixture
 def app(tmp_path):
     return create_app({"TESTING": True, "DATABASE": tmp_path / "test.sqlite3",
-                       "MODEL_PATH": tmp_path / "test-model.joblib"})
+                       "MODEL_PATH": tmp_path / "test-model.joblib", "LOCAL_MAIL_OUTBOX": True})
 
 
 def token(client, path):
@@ -40,8 +44,31 @@ def credentials(client, path, username="Analyst", **changes):
 
 
 def registered_client(app, username="Analyst"):
+    with closing(connect(app.config["DATABASE"])) as database:
+        create_account(database, username, generate_password_hash("correct horse battery staple"))
     client = app.test_client()
-    assert credentials(client, "/register", username).status_code == 303
+    assert credentials(client, "/login", username).status_code == 303
+    return client
+
+
+def request_email(client, path, address, **changes):
+    return client.post(path, base_url="http://localhost:5000", data={
+        "csrf_token": token(client, path), "email": address, **changes,
+    })
+
+
+def outbox(app):
+    return sorted((Path(app.config["DATABASE"]).parent / "mail-outbox").glob("*.eml"))
+
+
+def latest_code(app):
+    message = BytesParser(policy=policy.default).parsebytes(outbox(app)[-1].read_bytes())
+    return re.search(r"form: ([A-Za-z0-9_-]{43})", message.get_content())[1]
+
+
+def email_registered_client(app, address="Analyst@example.test", **changes):
+    client = app.test_client()
+    assert credentials(client, "/register", email=address, **changes).headers["Location"] == "/upload"
     return client
 
 
@@ -65,23 +92,156 @@ def metrics(response):
 
 def test_account_registration_login_and_logout(app):
     client = app.test_client()
+    address = "Analyst@example.test"
     assert client.get("/", follow_redirects=True).request.path == "/login"
     assert client.get("/history").headers["Location"] == "/login"
     assert client.post("/upload", headers={"Accept": "application/json"}).status_code == 401
-    assert credentials(client, "/register", csrf_token="wrong").status_code == 400
-    assert credentials(client, "/register", password="too short").status_code == 400
-    assert credentials(client, "/register", confirm_password="different").status_code == 400
-    assert credentials(client, "/register").headers["Location"] == "/upload"
+    form = client.get("/register")
+    assert all(f'name="{name}"'.encode() in form.data for name in ("email", "password", "confirm_password"))
+    assert b"Generate test link" not in form.data and b"Create account" in form.data
+    assert credentials(client, "/register", email=address, csrf_token="wrong").status_code == 400
+    assert credentials(client, "/register", email=address, password="too short").status_code == 400
+    assert credentials(client, "/register", email=address, confirm_password="different").status_code == 400
+    assert credentials(client, "/register", email=address).headers["Location"] == "/upload"
     with closing(connect(app.config["DATABASE"])) as database:
-        stored_hash = database.execute("SELECT password_hash FROM accounts").fetchone()[0]
-        assert stored_hash.startswith("scrypt:") and "correct horse battery staple" not in stored_hash
+        account = database.execute("SELECT username, password_hash, is_admin, local_only FROM accounts").fetchone()
+        assert account["username"] == "analyst@example.test"
+        assert account["password_hash"].startswith("scrypt:") and account["is_admin"] == 0 and account["local_only"] == 1
+        assert database.execute("SELECT COUNT(*) FROM email_codes").fetchone()[0] == 0
+    assert not outbox(app)
     assert client.post("/logout", data={"csrf_token": "wrong"}).status_code == 400
     assert client.post("/logout", data={"csrf_token": token(client, "/history")}).headers["Location"] == "/login"
     assert client.get("/history").headers["Location"] == "/login"
-    assert credentials(client, "/register", "analyst").status_code == 409
-    assert credentials(client, "/login", password="incorrect password").status_code == 401
-    assert credentials(client, "/login", "ANALYST").headers["Location"] == "/upload"
-    assert client.get("/history").status_code == 200
+    duplicate = credentials(client, "/register", email="ANALYST@example.test")
+    assert duplicate.status_code == 409 and b"An account already uses this email." in duplicate.data
+    assert credentials(client, "/login", address, password="incorrect password").status_code == 401
+    assert credentials(client, "/login", "ANALYST@EXAMPLE.TEST").headers["Location"] == "/upload"
+
+
+@pytest.mark.parametrize("address", ["", "missing@", "double..dot@example.test", "user@localhost", "user @example.test"])
+def test_signup_rejects_invalid_email(app, address):
+    response = request_email(app.test_client(), "/register", address)
+    assert response.status_code == 400
+    assert b"Enter a valid email address." in response.data
+    assert not outbox(app)
+
+
+def test_local_account_and_session_are_unavailable_on_hosted_app(app):
+    address = "local@example.test"
+    owner = email_registered_client(app, address)
+    hosted = create_app({"TESTING": True, "DATABASE": app.config["DATABASE"], "SECRET_KEY": app.secret_key})
+    guest = hosted.test_client()
+    guest.set_cookie("session", owner.get_cookie("session").value)
+    assert guest.get("/history").headers["Location"] == "/login"
+    assert credentials(guest, "/login", address).status_code == 401
+
+
+def test_expired_local_reset_code_cannot_change_password(app):
+    address = "expired@example.test"
+    email_registered_client(app, address)
+    client = app.test_client()
+    assert request_email(client, "/forgot-password", address).status_code == 200
+    code = latest_code(app)
+    with closing(connect(app.config["DATABASE"])) as database, database:
+        database.execute("UPDATE email_codes SET expires_at = 0")
+    assert credentials(client, "/reset-password", code=code).status_code == 400
+
+
+def test_password_reset_is_private_and_revokes_sessions(app):
+    address = "analyst@example.test"
+    owner = email_registered_client(app, address)
+    analysis = upload(owner, filename="retained.csv").headers["Location"]
+    guest = app.test_client()
+    assert b"Open password reset link" not in request_email(guest, "/forgot-password", "absent@example.test").data
+    assert not outbox(app)
+    preview = request_email(guest, "/forgot-password", address)
+    assert preview.status_code == 200 and b"Open password reset link" in preview.data
+    code = latest_code(app)
+    assert f'/reset-password#{code}'.encode() in preview.data
+    new_password = "a new test passphrase"
+    changed = credentials(guest, "/reset-password", code=code, password=new_password, confirm_password=new_password)
+    assert changed.headers["Location"] == "/login"
+    assert owner.get(analysis).headers["Location"] == "/login"
+    assert credentials(guest, "/reset-password", code=code, password=new_password, confirm_password=new_password).status_code == 400
+    assert credentials(guest, "/login", address).status_code == 401
+    assert credentials(guest, "/login", address, password=new_password).headers["Location"] == "/upload"
+    assert b"retained.csv" in guest.get("/history").data
+
+
+def test_local_email_requests_are_rate_limited(app):
+    client = app.test_client()
+    email_registered_client(app, "limited@example.test")
+    for _ in range(6):
+        response = request_email(client, "/forgot-password", "limited@example.test")
+        assert response.status_code == 200
+    assert b"Open password reset link" not in response.data
+    assert len(outbox(app)) == 5
+
+
+def test_public_email_delivery_uses_the_configured_https_origin(tmp_path, monkeypatch):
+    import sentinel.email_auth as email_auth
+
+    finished = Event()
+    sent = {}
+
+    class MailConnection:
+        def __init__(self, host, timeout):
+            sent["host"] = host
+
+        def request(self, method, path, body, headers):
+            sent.update(path=path, body=body, authorization=headers["Authorization"])
+
+        def getresponse(self):
+            return type("Accepted", (), {"status": 200})()
+
+        def close(self):
+            finished.set()
+
+    monkeypatch.setattr(email_auth, "HTTPSConnection", MailConnection)
+    app = create_app({"TESTING": True, "DATABASE": tmp_path / "test.sqlite3", "PUBLIC_URL": "https://sentinel.example.test",
+                      "RESEND_API_KEY": "test-mail-key", "MAIL_FROM": "accounts@example.test", "LOCAL_MAIL_OUTBOX": True})
+    client = app.test_client()
+    response = request_email(client, "/register", "ANALYST@EXAMPLE.TEST")
+    assert response.status_code == 303 and finished.wait(3)
+    assert b"Open verification link" not in client.get(response.headers["Location"]).data
+    assert sent["host"] == "api.resend.com" and sent["path"] == "/emails"
+    assert sent["authorization"] == "Bearer test-mail-key"
+    assert '"to": ["analyst@example.test"]' in sent["body"]
+    code = re.search(r"https://sentinel.example.test/register/verify#([A-Za-z0-9_-]{43})", sent["body"])[1]
+    with closing(connect(app.config["DATABASE"])) as database:
+        assert database.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
+        assert database.execute("SELECT digest FROM email_codes").fetchone()[0] == sha256(code.encode()).hexdigest()
+    assert credentials(client, "/register/verify", code=code).headers["Location"] == "/upload"
+    assert credentials(app.test_client(), "/register/verify", code=code).status_code == 400
+    with closing(connect(app.config["DATABASE"])) as database:
+        assert database.execute("SELECT local_only FROM accounts").fetchone()[0] == 0
+    assert not outbox(app)
+
+
+def test_local_preview_is_unavailable_to_remote_clients(app):
+    client = app.test_client()
+    response = client.post("/register", base_url="http://localhost:5000", data={
+        "csrf_token": token(client, "/register"), "email": "analyst@example.test",
+    }, environ_overrides={"REMOTE_ADDR": "203.0.113.15"})
+    assert response.status_code == 503
+    assert b"Open verification link" not in response.data and not outbox(app)
+
+
+def test_existing_username_with_leading_separator_can_still_log_in(app):
+    password = "existing test account password"
+    with closing(connect(app.config["DATABASE"])) as database:
+        create_account(database, ".existing", generate_password_hash(password))
+    response = credentials(app.test_client(), "/login", ".EXISTING", password=password)
+    assert response.headers["Location"] == "/upload"
+
+
+def test_new_account_goes_directly_to_upload(app):
+    client = email_registered_client(app)
+    first_visit = client.get("/upload")
+    assert first_visit.status_code == 200
+    assert b"Run analysis" in first_visit.data and b"Required CSV columns" in first_visit.data
+    assert b"Your account is ready." not in first_visit.data and b"/samples/" not in first_visit.data
+    assert client.get("/samples/suspicious.csv").status_code == 404
 
 
 def test_accounts_have_private_analyses_and_settings(app):
@@ -110,14 +270,13 @@ def pdf_pages(client, path):
 def test_complete_rules_only_upload_dashboard_reports_history(app):
     client = registered_client(app)
     assert b"No analyses yet" in client.get("/history").data
-    assert client.get("/samples/normal.csv").data == (SAMPLES / "normal.csv").read_bytes()
-    assert client.get("/samples/suspicious.csv").status_code == 200
     assert client.get("/about").status_code == 200
     assert client.get("/analyses/999").status_code == 404
     response = upload(client)
     assert response.status_code == 303
     path = response.headers["Location"]
     dashboard = client.get(path)
+    assert f'href="{path}/report.pdf">Download PDF</a>'.encode() in dashboard.data
     assert metrics(dashboard) == {"total": 12, "successful": 3, "failed": 9, "suspicious": 6, "rules": 6}
     assert b'data-metric="ml">Unavailable' in dashboard.data
     assert b"Model missing. Run python -m scripts.train_model" in dashboard.data
@@ -373,7 +532,12 @@ def test_alert_status_notes_persist_and_detection_is_unchanged(app):
                "2025-01-01T10:01Z,other,192.0.2.2,success\n").encode()
     path = upload(client, payload, ip_failures="1").headers["Location"]
     alert = path + "/alerts/1"
-    before = metrics(client.get(path))
+    dashboard = client.get(path)
+    before = metrics(dashboard)
+    review = path + "/events?investigation=open"
+    assert f'href="{review}">Review alerts (1)</a>'.encode() in dashboard.data
+    assert b"Alerts to review" in client.get(review).data
+    assert b"of 1 events" in client.get(review).data
     report = read_report(client, path + "/report/suspicious.csv")
     assert b'investigation-new' in client.get(path + "/events?investigation=new").data
     csrf = token(client, alert)
@@ -384,6 +548,7 @@ def test_alert_status_notes_persist_and_detection_is_unchanged(app):
     assert client.post(path + "/alerts/2", data={"csrf_token": csrf, "note": "unflagged"}).status_code == 404
     assert client.post(alert, data={"csrf_token": csrf, "investigation_status": "investigating",
                                    "note": "<script>alert(1)</script>"}).status_code == 303
+    assert b"investigation-investigating" in client.get(review).data
     assert client.post(alert, data={"csrf_token": csrf, "note": "Follow-up"}).status_code == 303
     assert client.post(alert, data={"csrf_token": csrf, "investigation_status": "false_positive"}).status_code == 303
     restarted = create_app(app.config).test_client()
@@ -394,7 +559,10 @@ def test_alert_status_notes_persist_and_detection_is_unchanged(app):
     assert b"Follow-up" in html
     assert b"False Positive" in restarted.get(path + "/events?investigation=false_positive").data
     assert b"No matching events" in restarted.get(path + "/events?investigation=new").data
-    assert metrics(restarted.get(path)) == before
+    assert b"No matching events" in restarted.get(review).data
+    dashboard = restarted.get(path)
+    assert b"Review alerts (" not in dashboard.data and b"View alerts" in dashboard.data
+    assert metrics(dashboard) == before
     assert read_report(restarted, path + "/report/suspicious.csv") == report
     assert "False Positive" in "\n".join(pdf_pages(restarted, path))
     with closing(connect(app.config["DATABASE"])) as database:
@@ -493,5 +661,5 @@ def test_startup_migration_preserves_legacy_analysis_events_and_reasons(tmp_path
     assert "Repeated IP failures (Enabled)" in pdf
     assert "Description unavailable for this analysis" in pdf
     with closing(connect(path)) as database:
-        assert database.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert database.execute("PRAGMA user_version").fetchone()[0] == 6
         assert not database.execute("PRAGMA foreign_key_check").fetchall()

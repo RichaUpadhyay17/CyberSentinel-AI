@@ -16,6 +16,7 @@ INVESTIGATION_STATUSES = {
     "false_positive": "False Positive",
 }
 ENTITY_COLUMNS = {"ip": "ip_address", "username": "username"}
+INVESTIGATION_FILTERS = {"open": "Open (new or investigating)", **INVESTIGATION_STATUSES}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS analyses (
@@ -132,6 +133,23 @@ CREATE INDEX flagged_events_by_time ON events (epoch_seconds DESC, analysis_id D
 """
 
 
+MIGRATION_5 = """
+CREATE TABLE email_codes (
+    digest TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL CHECK(purpose IN ('signup', 'reset')),
+    email TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE email_requests (address_digest TEXT NOT NULL, requested_at INTEGER NOT NULL);
+"""
+
+# Older codes did not distinguish local previews from links delivered by email.
+MIGRATION_6 = """
+ALTER TABLE accounts ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0 CHECK(local_only IN (0, 1));
+DELETE FROM email_codes;
+"""
+
+
 def connect(path):
     database = sqlite3.connect(path)
     database.row_factory = sqlite3.Row
@@ -150,7 +168,8 @@ def initialize(path):
                     if statement.strip():
                         database.execute(statement)
                 database.execute("ALTER TABLE analyses ADD COLUMN model_training_data TEXT")
-            for number, migration in enumerate((MIGRATION_2, MIGRATION_3, MIGRATION_4), start=2):
+            migrations = (MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6)
+            for number, migration in enumerate(migrations, start=2):
                 if version < number:
                     for statement in migration.split(";"):
                         if statement.strip():
@@ -198,9 +217,12 @@ def set_sole_admin(database, username, previous_username, password_hash):
     return account_id
 
 
-def create_account(database, username, password_hash, *, is_admin=False, update_existing=False, first_admin_only=False):
+def create_account(database, username, password_hash, *, is_admin=False, update_existing=False, first_admin_only=False,
+                   signup_code=None, local_only=False):
     with database:
         database.execute("BEGIN IMMEDIATE")
+        if signup_code is not None and not consume_email_code(database, signup_code, "signup", username):
+            return None
         if first_admin_only and database.execute("SELECT 1 FROM accounts WHERE is_admin = 1 LIMIT 1").fetchone():
             raise AdditionalAdministratorError("An administrator already exists.")
         if is_admin and sole_admin_enabled(database) and database.execute(
@@ -209,9 +231,9 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
             raise AdditionalAdministratorError("This database allows only one administrator.")
         first_account = database.execute("SELECT 1 FROM accounts LIMIT 1").fetchone() is None
         cursor = database.execute("""
-            INSERT INTO accounts (username, password_hash, is_admin) VALUES (?, ?, ?)
+            INSERT INTO accounts (username, password_hash, is_admin, local_only) VALUES (?, ?, ?, ?)
             ON CONFLICT (username) DO NOTHING
-        """, (username, password_hash, is_admin))
+        """, (username, password_hash, is_admin, local_only))
         if cursor.rowcount == 0:
             if not (is_admin and update_existing):
                 return None
@@ -224,6 +246,8 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
             record_admin_action(database, None, "Updated administrator credentials", "Account", account_id)
             return account_id
         account_id = cursor.lastrowid
+        if signup_code is not None:
+            database.execute("DELETE FROM email_codes WHERE purpose = 'signup' AND email = ?", (username,))
         if is_admin:
             record_admin_action(database, None, "Created administrator", "Account", account_id)
         if first_account:
@@ -233,6 +257,57 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
                 SELECT ?, settings FROM detection_settings WHERE id = 1
             """, (account_id,))
     return account_id
+
+
+def issue_email_code(database, address_digest, email, purpose, code_digest, now, expires_at, *, local_only=False):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        database.execute("DELETE FROM email_requests WHERE requested_at <= ?", (now - 3600,))
+        database.execute("DELETE FROM email_codes WHERE expires_at <= ?", (now,))
+        counts = database.execute("""
+            SELECT COUNT(*) FILTER (WHERE address_digest = ?) AS per_address, COUNT(*) AS total FROM email_requests
+        """, (address_digest,)).fetchone()
+        if counts["per_address"] >= 5 or counts["total"] >= 60:
+            return False
+        database.execute("INSERT INTO email_requests VALUES (?, ?)", (address_digest, now))
+        account = database.execute("SELECT is_active, local_only FROM accounts WHERE username = ?", (email,)).fetchone()
+        if purpose == "signup" and account is not None:
+            return False
+        if purpose == "reset" and not (account and account["is_active"] and account["local_only"] == local_only):
+            return False
+        database.execute("INSERT INTO email_codes VALUES (?, ?, ?, ?)", (code_digest, purpose, email, expires_at))
+    return True
+
+
+def email_for_code(database, digest, purpose, now):
+    row = database.execute("""
+        SELECT email FROM email_codes WHERE digest = ? AND purpose = ? AND expires_at > ?
+    """, (digest, purpose, now)).fetchone()
+    return row["email"] if row else None
+
+
+def consume_email_code(database, code, purpose, email):
+    digest, now = code
+    cursor = database.execute("""
+        DELETE FROM email_codes WHERE digest = ? AND purpose = ? AND email = ? AND expires_at > ?
+    """, (digest, purpose, email, now))
+    return cursor.rowcount == 1
+
+
+def reset_account_password(database, email, password_hash, code, *, local_only=False):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        if not consume_email_code(database, code, "reset", email):
+            return False
+        account = database.execute("""
+            UPDATE accounts SET password_hash = ?, session_version = session_version + 1
+            WHERE username = ? AND is_active = 1 AND local_only = ? RETURNING id
+        """, (password_hash, email, local_only)).fetchone()
+        if account is None:
+            return False
+        database.execute("DELETE FROM admin_sessions WHERE account_id = ?", (account["id"],))
+        database.execute("DELETE FROM email_codes WHERE purpose = 'reset' AND email = ?", (email,))
+    return True
 
 
 def load_settings(database, account_id):
@@ -389,7 +464,10 @@ def event_query(analysis_id, detection, status="", search="", investigation="", 
     if search:
         conditions.append("(instr(lower(e.username), lower(?)) > 0 OR instr(lower(e.ip_address), lower(?)) > 0)")
         values.extend([search, search])
-    if investigation in INVESTIGATION_STATUSES:
+    if investigation == "open":
+        conditions.extend([DETECTION_FILTERS["suspicious"], f"{CURRENT_STATUS} IN (?, ?)"])
+        values.extend(("new", "investigating"))
+    elif investigation in INVESTIGATION_STATUSES:
         conditions.extend([DETECTION_FILTERS["suspicious"], f"{CURRENT_STATUS} = ?"])
         values.append(investigation)
     if entity:
