@@ -74,10 +74,10 @@
     <p role="status">Account email is currently unavailable. Please try again later or contact your administrator.</p>
     {% else %}
     <p>{{ {
-      'register': 'We’ll send a verification link before you set your password.',
-      'complete_registration': 'Choose a password to finish setting up your account.',
+      'register': 'We’ll email you a verification code before you set your password.',
+      'complete_registration': 'Use the code from your verification email and choose a password.',
       'forgot_password': 'Enter the verified email address you use to log in.',
-      'reset_password': 'Choose a password you haven’t used here before.',
+      'reset_password': 'Use the code from your password reset email and choose a new password.',
       'admin.login': 'Sign in to manage accounts, analyses and alert investigations.'
     }.get(request.endpoint, 'Access your security analyses and review alerts.') }}</p>
     {% endif %}

@@ -182,9 +182,11 @@ def test_password_reset_is_private_and_revokes_sessions(app):
     missing_notice = guest.get(missing.headers["Location"]).data
     requested = request_email(guest, "/forgot-password", address)
     assert requested.status_code == 303
+    assert missing.headers["Location"] == requested.headers["Location"] == "/reset-password"
     code = latest_code(app, "/reset-password")
     delivered_notice = guest.get(requested.headers["Location"]).data
     assert b"Check your inbox and spam folder." in missing_notice and missing_notice == delivered_notice
+    assert b'name="code"' in delivered_notice and b'Password reset code' in delivered_notice
     assert code.encode() not in delivered_notice and b"Open password reset link" not in delivered_notice
     new_password = "a new test passphrase"
     changed = credentials(guest, "/reset-password", code=code, password=new_password, confirm_password=new_password)
@@ -211,10 +213,13 @@ def test_signup_requires_a_single_use_code_from_email(app):
     client = app.test_client()
     response = request_email(client, "/register", "ANALYST@EXAMPLE.TEST")
     assert response.status_code == 303
+    assert response.headers["Location"] == "/register/verify"
     mail = app.extensions["test_mail"].get(timeout=3)
     assert mail["to"] == ["analyst@example.test"] and mail["from"] == "accounts@example.test"
     code = re.search(r"https://sentinel.example.test/register/verify#([A-Za-z0-9_-]{43})", mail["text"])[1]
     notice = client.get(response.headers["Location"]).data
+    assert b'name="code"' in notice and b"Email verification code" in notice
+    assert b"Check your inbox and spam folder." in notice
     assert code.encode() not in notice and b"Open verification link" not in notice
     with closing(connect(app.config["DATABASE"])) as database:
         assert database.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
@@ -255,6 +260,7 @@ def test_brevo_account_emails_keep_codes_out_of_links(tmp_path, monkeypatch):
     ):
         requested = request_email(client, request_path, address)
         assert requested.status_code == 303
+        assert requested.headers["Location"] == finish_path
         message = mail.get(timeout=3)
         assert message["sender"] == {"name": "CyberSentinel AI", "email": "sender@example.test"}
         assert message["to"] == [{"email": address}]

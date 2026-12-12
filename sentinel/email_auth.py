@@ -120,13 +120,14 @@ def register_email_auth(app, database):
                                field_errors={"email": "Enter a valid email address."})
         code = secrets.token_urlsafe(32)
         now = int(time.time())
-        _, _, minutes = EMAIL_TEMPLATES[purpose]
+        endpoint, _, minutes = EMAIL_TEMPLATES[purpose]
         issued = storage.issue_email_code(database(), digest(email), email, purpose, digest(code), now,
                                           now + minutes * 60)
         if issued:
             send_email(email, purpose, code)
-        flash("If this address is eligible, you’ll receive a link by email. Check your inbox and spam folder.", "account-email")
-        return redirect(url_for(request.endpoint), code=303)
+        flash("If this address is eligible, you’ll receive an email with a code. Check your inbox and spam folder.",
+              "account-email")
+        return redirect(url_for(endpoint), code=303)
 
     def finish_with_password(purpose):
         if request.method == "GET":
