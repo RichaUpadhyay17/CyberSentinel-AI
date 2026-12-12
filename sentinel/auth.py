@@ -33,10 +33,9 @@ def normalize_email(address):
     return None
 
 
-def local_account_mode():
+def can_use_local_account():
     config = current_app.config
-    return (config["LOCAL_MAIL_OUTBOX"]
-            and not (config["PUBLIC_URL"] or config["RESEND_API_KEY"] or config["MAIL_FROM"])
+    return (config["ALLOW_LOCAL_ACCOUNTS"]
             and request.remote_addr is not None and ip_address(request.remote_addr).is_loopback
             and urlsplit(f"//{request.host}").hostname in {"127.0.0.1", "localhost", "::1"})
 
@@ -56,7 +55,7 @@ def authenticate(database, username, password):
         # Use the same hashing work for an unknown username.
         generate_password_hash(password)
     elif (check_password_hash(account["password_hash"], password) and account["is_active"]
-          and (not account["local_only"] or local_account_mode())):
+          and (not account["local_only"] or can_use_local_account())):
         return account
     return None
 

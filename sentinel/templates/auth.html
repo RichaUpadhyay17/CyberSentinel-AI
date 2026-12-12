@@ -1,6 +1,6 @@
 {% extends "auth_base.html" %}
 {% set requesting_email = request.endpoint in ('register', 'forgot_password') %}
-{% set setting_password = local_signup or request.endpoint in ('complete_registration', 'reset_password') %}
+{% set setting_password = request.endpoint in ('complete_registration', 'reset_password') %}
 {% set registering = request.endpoint in ('register', 'complete_registration') %}
 {% set admin_login = request.endpoint == 'admin.login' %}
 {% set heading = {'register': 'Create your account', 'complete_registration': 'Verify email and set password',
@@ -10,7 +10,7 @@
                        'forgot_password': 'Send reset email', 'reset_password': 'Save new password'}.get(request.endpoint, 'Log in') %}
 {% set errors = field_errors | default({}) %}
 {% block title %}{{ 'Register' if registering else heading }} | CyberSentinel AI{% endblock %}
-{% block main_class %}{{ super() }}{% if registering %} registration-page{% endif %}{% if local_signup %} local-signup-page{% endif %}{% endblock %}
+{% block main_class %}{{ super() }}{% if registering %} registration-page{% endif %}{% endblock %}
 
 {% macro field_feedback(id, issue) -%}
   aria-describedby="{{ id }}-feedback"
@@ -49,7 +49,6 @@
   </header>
   <div class="registration-layout">
     {{ self.auth_card() }}
-    {% if not local_signup %}
     <aside class="registration-overview" aria-labelledby="registration-overview-heading">
       <div class="registration-art" aria-hidden="true">
         <div class="registration-mark">
@@ -61,7 +60,6 @@
         <p>Analyse a login CSV, review flagged events, and keep a record of your investigations.</p>
       </div>
     </aside>
-    {% endif %}
   </div>
   {% else %}
     {{ super() }}
@@ -72,10 +70,8 @@
 <section class="auth-card" aria-labelledby="auth-heading">
   <header>
     <h1 id="auth-heading">{{ heading }}</h1>
-    {% if local_signup %}
-    <p>Use your email to sign in to this local workspace.</p>
-    {% elif local_test %}
-    <p>Local testing uses a link on this page instead of sending email to your inbox.</p>
+    {% if email_unavailable %}
+    <p role="status">Account email is currently unavailable. Please try again later or contact your administrator.</p>
     {% else %}
     <p>{{ {
       'register': 'We’ll send a verification link before you set your password.',
@@ -90,16 +86,10 @@
     {% for message in get_flashed_messages() %}<p class="notice success-notice footnote" role="status">{{ message }}</p>{% endfor %}
   {% else %}
     {% for message in get_flashed_messages(category_filter=['account-email']) %}
-      {% if not local_test %}<p class="notice success-notice footnote auth-status-message" role="status">{{ message }}</p>{% endif %}
+      <p class="notice success-notice footnote auth-status-message" role="status">{{ message }}</p>
     {% endfor %}
   {% endif %}
-  {% if local_link %}
-  <div class="notice success-notice auth-status-message auth-local-link" role="status">
-    <p>Your {{ 'verification' if registering else 'password reset' }} link is ready for local testing.</p>
-    <a class="button primary" href="{{ local_link }}">Open {{ 'verification' if registering else 'password reset' }} link</a>
-  </div>
-  {% endif %}
-  {% if not local_link %}
+  {% if not email_unavailable %}
   <form method="post" action="{{ url_for(request.endpoint) }}" class="auth-form" data-auth-form{% if setting_password %} data-password-setup{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if error %}<p class="auth-error" role="alert" tabindex="-1" data-auth-error>{{ error }}</p>{% endif %}
@@ -110,10 +100,6 @@
              autocapitalize="none" spellcheck="false" value="{{ email | default('') }}" required{{ field_feedback('account-email', errors.get('email')) }}>
       {{ field_messages('account-email', errors.get('email')) }}
     </div>
-    {% if local_signup %}
-    {{ password_field('account-password', 'password', 'Password', 'Use %s to %s characters.' | format(password_min, password_max)) }}
-    {{ password_field('confirm-password', 'confirm_password', 'Confirm password') }}
-    {% endif %}
     {% elif setting_password %}
     <div class="auth-field">
       <label for="account-code">{{ 'Email verification code' if registering else 'Password reset code' }}</label>
@@ -130,23 +116,25 @@
              autocapitalize="none" spellcheck="false" value="{{ username | default('') }}" required>
     </div>
     {{ password_field('account-password', 'password', 'Password') }}
+    {% if account_email_enabled and not admin_login %}
     <p class="auth-form-link"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
     {% endif %}
-    <button type="submit" class="button auth-submit" data-pending-label="{{ 'Creating account…' if local_signup else 'Generating…' if local_test else 'Sending…' if requesting_email else 'Saving…' if setting_password else 'Logging in…' }}">
-      {{ 'Create account' if local_signup else 'Generate test link' if local_test else submit_label }}
+    {% endif %}
+    <button type="submit" class="button auth-submit" data-pending-label="{{ 'Sending…' if requesting_email else 'Saving…' if setting_password else 'Logging in…' }}">
+      {{ submit_label }}
     </button>
     <span class="sr-only" role="status" data-auth-status></span>
   </form>
   {% endif %}
   {% if admin_login %}
   <p class="auth-switch"><a href="{{ url_for('index') }}">Back to the workspace</a></p>
-  {% elif local_link %}
-  <p class="auth-switch"><a href="{{ url_for(request.endpoint) }}">Use a different email address</a></p>
-  {% elif requesting_email and not local_signup %}
+  {% elif email_unavailable %}
+  <p class="auth-switch"><a href="{{ url_for('login') }}">Back to log in</a></p>
+  {% elif requesting_email %}
   <p class="auth-switch">Already have a code? <a href="{{ url_for('complete_registration' if registering else 'reset_password') }}">Enter it here</a></p>
-  {% elif setting_password and not local_signup %}
+  {% elif setting_password and account_email_enabled %}
   <p class="auth-switch"><a href="{{ url_for('register' if registering else 'forgot_password') }}">Request a new email</a></p>
-  {% elif not local_signup %}
+  {% elif not setting_password and account_email_enabled %}
   <p class="auth-switch">New to CyberSentinel AI? <a href="{{ url_for('register') }}">Register</a></p>
   {% endif %}
 </section>

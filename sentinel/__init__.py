@@ -13,7 +13,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from . import storage
 from .admin import register_admin
 from .auth import (
-    MAX_EMAIL_LENGTH, active_admin_session, authenticate, csrf_token, end_session, local_account_mode, start_admin_session,
+    MAX_EMAIL_LENGTH, active_admin_session, authenticate, can_use_local_account, csrf_token, end_session, start_admin_session,
     start_session, valid_csrf,
 )
 from .config import DATABASE_NAME, MODEL_NAME, runtime_directory, trusted_hosts
@@ -98,7 +98,7 @@ def create_app(config=None):
         TRUSTED_HOSTS=trusted_hosts(),
         DATABASE=runtime / DATABASE_NAME,
         MODEL_PATH=runtime / MODEL_NAME,
-        LOCAL_MAIL_OUTBOX=False,
+        ALLOW_LOCAL_ACCOUNTS=False,
         PUBLIC_URL=os.environ.get("SENTINEL_PUBLIC_URL") or (f"https://{render_host}" if on_render and render_host else ""),
         RESEND_API_KEY=os.environ.get("SENTINEL_RESEND_API_KEY", ""),
         MAIL_FROM=os.environ.get("SENTINEL_MAIL_FROM", ""),
@@ -106,7 +106,7 @@ def create_app(config=None):
     if config:
         app.config.update(config)
     if on_render:
-        app.config["LOCAL_MAIL_OUTBOX"] = False
+        app.config["ALLOW_LOCAL_ACCOUNTS"] = False
     database_path = Path(app.config["DATABASE"])
     database_path.parent.mkdir(parents=True, exist_ok=True)
     storage.initialize(database_path)
@@ -155,7 +155,7 @@ def create_app(config=None):
                 (account_id,),
             ).fetchone()
             if (g.account is None or g.account["session_version"] != session.get("account_version", 0)
-                    or (g.account["local_only"] and not local_account_mode())):
+                    or (g.account["local_only"] and not can_use_local_account())):
                 session.clear()
                 g.account = None
         token = session.get("admin_token")

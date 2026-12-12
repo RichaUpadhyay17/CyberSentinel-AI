@@ -138,7 +138,6 @@
 .auth-switch a { font-weight: 700; }
 .auth-form-link { justify-self: end; font-size: .875rem; font-weight: 650; }
 .auth-status-message { margin-top: 12px; margin-bottom: 0; }
-.auth-local-link .button { margin-top: 10px; color: #fff; }
 
 .auth-shell .registration-page {
   --auth-primary: #3451cf;
@@ -188,9 +187,6 @@
 .registration-layout .auth-submit { margin-top: 4px; }
 .registration-layout .auth-submit:hover:enabled { background: #273ca5; }
 
-.auth-shell .local-signup-page { max-width: 590px; }
-.local-signup-page .registration-layout { grid-template-columns: minmax(0, 1fr); }
-.local-signup-page .registration-layout .auth-card { padding: clamp(22px, 5vw, 38px); }
 
 .registration-feedback {
   min-height: 1.25em;

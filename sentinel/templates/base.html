@@ -36,7 +36,7 @@
         {% if g.account.is_admin %}<a href="{{ url_for('admin.index') }}">Administration</a>{% endif %}
         {% else %}
         <a href="{{ url_for('login') }}"{% if request.endpoint == 'login' %} aria-current="page"{% endif %}>Log in</a>
-        <a href="{{ url_for('register') }}"{% if request.endpoint == 'register' %} aria-current="page"{% endif %}>Register</a>
+        {% if account_email_enabled %}<a href="{{ url_for('register') }}"{% if request.endpoint == 'register' %} aria-current="page"{% endif %}>Register</a>{% endif %}
         {% endif %}
       </nav>
       {% if g.account and analysis and request.endpoint not in ('admin.role', 'admin.delete_analysis') %}

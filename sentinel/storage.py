@@ -259,7 +259,7 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
     return account_id
 
 
-def issue_email_code(database, address_digest, email, purpose, code_digest, now, expires_at, *, local_only=False):
+def issue_email_code(database, address_digest, email, purpose, code_digest, now, expires_at):
     with database:
         database.execute("BEGIN IMMEDIATE")
         database.execute("DELETE FROM email_requests WHERE requested_at <= ?", (now - 3600,))
@@ -273,7 +273,7 @@ def issue_email_code(database, address_digest, email, purpose, code_digest, now,
         account = database.execute("SELECT is_active, local_only FROM accounts WHERE username = ?", (email,)).fetchone()
         if purpose == "signup" and account is not None:
             return False
-        if purpose == "reset" and not (account and account["is_active"] and account["local_only"] == local_only):
+        if purpose == "reset" and not (account and account["is_active"] and not account["local_only"]):
             return False
         database.execute("INSERT INTO email_codes VALUES (?, ?, ?, ?)", (code_digest, purpose, email, expires_at))
     return True
@@ -294,15 +294,15 @@ def consume_email_code(database, code, purpose, email):
     return cursor.rowcount == 1
 
 
-def reset_account_password(database, email, password_hash, code, *, local_only=False):
+def reset_account_password(database, email, password_hash, code):
     with database:
         database.execute("BEGIN IMMEDIATE")
         if not consume_email_code(database, code, "reset", email):
             return False
         account = database.execute("""
             UPDATE accounts SET password_hash = ?, session_version = session_version + 1
-            WHERE username = ? AND is_active = 1 AND local_only = ? RETURNING id
-        """, (password_hash, email, local_only)).fetchone()
+            WHERE username = ? AND is_active = 1 AND local_only = 0 RETURNING id
+        """, (password_hash, email)).fetchone()
         if account is None:
             return False
         database.execute("DELETE FROM admin_sessions WHERE account_id = ?", (account["id"],))

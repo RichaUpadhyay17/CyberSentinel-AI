@@ -16,9 +16,9 @@ python -m venv .venv
 & .\.venv\Scripts\python.exe app.py
 ~~~
 
-Open [CyberSentinel AI](http://127.0.0.1:5000/) and select **Register**. Enter an email, password and confirmation, then select **Create account**. Accounts created this way are for the local workspace. Hosted registration requires email verification. On **Upload CSV**, choose a UTF-8 login log with the required columns and select **Run analysis**. **Analysis history** reopens your previous runs. Press **Ctrl+C** in PowerShell to stop the server.
+Open [CyberSentinel AI](http://127.0.0.1:5000/) and sign in. For a fresh local installation, create an administrator using the command below. Public registration and password recovery use email and require the delivery settings in the Render section. Existing accounts created by older local versions can still sign in on loopback with their existing password.
 
-Local accounts can reset their password from **Forgot password?** using the link shown on the page and saved to `instance\mail-outbox`. Hosted accounts get their reset links by email. Existing username accounts can still sign in and retain access to their analyses.
+On **Upload CSV**, choose a UTF-8 login log with the required columns and select **Run analysis**. **Analysis history** reopens your previous runs. Press **Ctrl+C** in PowerShell to stop the server.
 
 ### Upgrade an existing installation
 
