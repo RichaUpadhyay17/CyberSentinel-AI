@@ -29,7 +29,8 @@
     <label for="{{ id }}">{{ label }}</label>
     <div class="password-control">
       <input type="password" id="{{ id }}" name="{{ name }}" autocapitalize="none" spellcheck="false" required
-             autocomplete="{{ 'new-password' if setting_password else 'current-password' }}"
+             autocomplete="{{ 'off' if admin_login else 'new-password' if setting_password else 'current-password' }}"
+             {% if admin_login %}data-admin-credential{% endif %}
              {% if setting_password and name == 'password' %}data-min-length="{{ password_min }}" data-max-length="{{ password_max }}"{% endif %}
              {% if setting_password %}{{ field_feedback(id, issue) }}{% endif %}>
       <button type="button" class="password-toggle" data-password-toggle aria-controls="{{ id }}"
@@ -110,12 +111,14 @@
     {{ password_field('account-password', 'password', 'Password', 'Use %s to %s characters.' | format(password_min, password_max)) }}
     {{ password_field('confirm-password', 'confirm_password', 'Confirm password') }}
     {% else %}
+    {% set username_id = 'admin-username' if admin_login else 'account-username' %}
     <div class="auth-field">
-      <label for="account-username">Email or username</label>
-      <input id="account-username" name="username" autocomplete="username" maxlength="254"
-             autocapitalize="none" spellcheck="false" value="{{ username | default('') }}" required>
+      <label for="{{ username_id }}">{{ 'Administrator email or username' if admin_login else 'Email or username' }}</label>
+      <input id="{{ username_id }}" name="username" autocomplete="{{ 'off' if admin_login else 'username' }}" maxlength="254"
+             autocapitalize="none" spellcheck="false" value="{{ username | default('') }}" required
+             {% if admin_login %}data-admin-credential{% endif %}>
     </div>
-    {{ password_field('account-password', 'password', 'Password') }}
+    {{ password_field('admin-password' if admin_login else 'account-password', 'password', 'Password') }}
     {% if account_email_enabled and not admin_login %}
     <p class="auth-form-link"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
     {% endif %}

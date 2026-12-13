@@ -18,6 +18,13 @@ if (authForm) {
   const passwordControls = Array.from(authForm.querySelectorAll('[data-password-toggle]'), toggle => ({
     toggle, input: document.getElementById(toggle.getAttribute('aria-controls')),
   }));
+  const adminCredentials = Array.from(authForm.querySelectorAll('[data-admin-credential]'));
+  for (const input of adminCredentials) {
+    // Keep shared-site credentials from filling the admin form before the user reaches a field.
+    input.readOnly = true;
+    input.value = '';
+    input.addEventListener('focus', () => { input.readOnly = false; });
+  }
 
   function setPasswordVisibility(toggle, input, visible) {
     input.type = visible ? 'text' : 'password';
@@ -35,6 +42,13 @@ if (authForm) {
 
   authForm.addEventListener('submit', event => {
     if (event.defaultPrevented) return;
+    const blankAdminCredential = adminCredentials.find(input => !input.value);
+    if (blankAdminCredential) {
+      event.preventDefault();
+      blankAdminCredential.focus();
+      blankAdminCredential.reportValidity();
+      return;
+    }
     if (submitting) {
       event.preventDefault();
       return;

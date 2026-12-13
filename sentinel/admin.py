@@ -113,8 +113,7 @@ def register_admin(app, database, pagination, page_size):
         account = authenticate(connection, username, request.form.get("password", ""))
         if account and account["is_admin"] and start_admin_session(connection, account):
             return redirect(url_for("admin.index"), code=303)
-        return render_template("auth.html", username=username[:MAX_EMAIL_LENGTH],
-                               error="Incorrect administrator credentials."), 401
+        return render_template("auth.html", error="Incorrect administrator credentials."), 401
 
     @admin.post("/logout")
     def logout():

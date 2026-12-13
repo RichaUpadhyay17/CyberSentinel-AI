@@ -88,6 +88,11 @@ def test_regular_user_can_open_admin_login_and_switch_accounts(app):
         assert response.request.path == "/admin/login"
         assert response.status_code == 200 and b"Administrator login" in response.data
 
+    admin_form = response.get_data(as_text=True)
+    assert re.search(r'<input [^>]*id="admin-username"[^>]*autocomplete="off"[^>]*value=""[^>]*data-admin-credential', admin_form)
+    assert re.search(r'<input [^>]*id="admin-password"[^>]*autocomplete="off"[^>]*data-admin-credential', admin_form)
+    assert b'id="account-username" name="username" autocomplete="username"' in app.test_client().get("/login").data
+
     assert credentials(regular, "/admin/login", "Owner", csrf_token="bad").status_code == 400
     assert credentials(regular, "/admin/login", "Regular").status_code == 401
     assert regular.get("/history").status_code == 200
