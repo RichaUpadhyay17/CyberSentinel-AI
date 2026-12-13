@@ -40,7 +40,7 @@ AUDIT_COLUMNS = "SELECT h.*, COALESCE(u.username, 'CLI') AS actor"
 
 
 def text_filter(name="q"):
-    return request.args.get(name, "").strip()[:MAX_EMAIL_LENGTH]
+    return request.args.get(name, "").replace("\x00", "").strip()[:MAX_EMAIL_LENGTH]
 
 
 def choice_filter(name, choices):
@@ -88,7 +88,7 @@ def register_admin(app, database, pagination, page_size):
             if request.endpoint != "admin.logout":
                 # Serialize permission checks, writes, and their audit entries.
                 connection = database()
-                connection.execute("BEGIN IMMEDIATE")
+                storage.begin_write(connection)
                 if not active_admin_session(connection, g.account["id"], session["admin_token"]):
                     abort(403, description="Your administrator session has ended. Sign in again.")
 
@@ -151,10 +151,10 @@ def register_admin(app, database, pagination, page_size):
         """).fetchall()
         today = datetime.now(timezone.utc).date()
         days = [(today - timedelta(days=ago)).isoformat() for ago in range(29, -1, -1)]
-        daily = dict(connection.execute("""
-            SELECT substr(created_at, 1, 10), COUNT(*) FROM analyses
+        daily = {row["day"]: row["total"] for row in connection.execute("""
+            SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS total FROM analyses
             WHERE created_at >= ? AND created_at < ? GROUP BY substr(created_at, 1, 10)
-        """, (days[0], (today + timedelta(days=1)).isoformat())))
+        """, (days[0], (today + timedelta(days=1)).isoformat()))}
         activity = [{"day": day, "total": daily.get(day, 0)} for day in days]
         breakdown = {key: totals[key] for key in ("rule_only", "ml_only", "combined")}
         return render_template("admin/dashboard.html", totals=totals, records=recent, alerts=alerts,
@@ -216,12 +216,12 @@ def register_admin(app, database, pagination, page_size):
             connection = database()
             with connection:
                 if changing_role:
-                    connection.execute("UPDATE accounts SET is_admin = ? WHERE id = ?", (enabled, account_id))
+                    connection.execute("UPDATE accounts SET is_admin = ? WHERE id = ?", (int(enabled), account_id))
                     action = "Granted administrator access" if enabled else "Revoked administrator access"
                 else:
                     connection.execute("""
                         UPDATE accounts SET is_active = ?, session_version = session_version + 1 WHERE id = ?
-                    """, (enabled, account_id))
+                    """, (int(enabled), account_id))
                     action = "Activated account" if enabled else "Deactivated account"
                 if not enabled:
                     connection.execute("DELETE FROM admin_sessions WHERE account_id = ?", (account_id,))
@@ -251,7 +251,7 @@ def register_admin(app, database, pagination, page_size):
                        OR instr(lower(COALESCE(u.username, '')), lower(?)) > 0 OR CAST(a.id AS TEXT) = ?)"""]
         values = [search, search, search]
         if owner:
-            conditions.append("u.username = ? COLLATE NOCASE")
+            conditions.append("u.username = ?")
             values.append(owner)
         if category:
             detection = storage.DETECTION_FILTERS["suspicious" if category in {"flagged", "clear"} else category]
@@ -270,7 +270,7 @@ def register_admin(app, database, pagination, page_size):
         conditions = ["(e.rule_flag OR e.ml_flag)"]
         values = []
         if owner:
-            conditions.append("u.username = ? COLLATE NOCASE")
+            conditions.append("u.username = ?")
             values.append(owner)
         if category:
             conditions.append(f"({storage.DETECTION_FILTERS[category]})")
@@ -384,7 +384,7 @@ def register_admin(app, database, pagination, page_size):
         if normalize_email(username) is None:
             validate_username(username)
         with database() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            storage.begin_write(connection)
             account = connection.execute(
                 "SELECT id, username, is_admin, is_active FROM accounts WHERE username = ?", (username,)
             ).fetchone()

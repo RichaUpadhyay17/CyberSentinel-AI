@@ -118,7 +118,7 @@ The activity chart uses summarization buckets to keep the timeline readable. Det
 1. **Flask receives the upload.** `sentinel/__init__.py` handles pages, CSRF checks, the upload, and reports.
 2. **Pandas cleans and sorts the records.** `sentinel/ingest.py` checks the CSV, preserves source lines, and produces chronologically sorted UTC records.
 3. **The detector reads in chronological order.** `sentinel/detection.py` keeps recent events for each IP in queues. As the clock moves, old events leave each queue. Counts drive the rules and form the model’s features. `sentinel/model.py` scores those features using the separate local artifact.
-4. **SQLite stores the results.** `sentinel/storage.py` migrates the database on startup and saves the analysis, events, and reasons in a single transaction. It stores investigation updates separately as a history of status changes and notes.
+4. **The database stores the results.** `sentinel/storage.py` migrates the configured database on startup and saves the analysis, events, and reasons in a single transaction. It stores investigation updates separately as a history of status changes and notes. Local development uses SQLite. The persistent Render setup uses PostgreSQL.
 5. **The browser and PDF display the results.** The templates render the dashboard and timelines. `sentinel/pdf_report.py` uses ReportLab to draw charts and paginate the flagged events. The dashboard and PDF use the same totals query.
 
 The local server binds to `127.0.0.1` with debug mode disabled. SQLite stores hashed account passwords, and analyses, reports, investigation notes, and detection settings are scoped to each account. The application signs the local session with a random startup secret by default, so users log in again after restarting the server. Set `SENTINEL_SECRET_KEY` through the process environment to preserve sessions across restarts. Forms, rendered CSV content, and CSV exports use CSRF protection, HTML escaping, and formula-prefix escaping respectively.
@@ -131,11 +131,12 @@ Connect this repository to a Python web service on Render. Use the `main` branch
 python -m scripts.start_render
 ```
 
-The start command migrates SQLite and trains a synthetic Isolation Forest model if its artifact is missing. It then runs Gunicorn with one worker bound to `0.0.0.0:$PORT`. It preserves existing database records and model files. Set the HTTP health check path to `/login`.
+The start command migrates the configured database and trains a synthetic Isolation Forest model if its artifact is missing. It then runs Gunicorn with one worker bound to `0.0.0.0:$PORT`. Set the HTTP health check path to `/login`.
 
 | Environment variable | Value |
 | --- | --- |
 | `PYTHON_VERSION` | `3.13.18` |
+| `SENTINEL_DATABASE_URL` | Private PostgreSQL URL. Set this on Render Free to retain accounts, original CSVs and analysis history across restarts and redeploys. Render connections verify the server's TLS certificate. |
 | `SENTINEL_SECRET_KEY` | A private, stable random value. Generate it locally with `python -c "import secrets; print(secrets.token_hex(32))"` and store it in Render's Environment settings. Keep the same value across deploys to keep sessions valid. |
 | `SENTINEL_SECURE_COOKIE` | `1`. Render also enables secure cookies automatically. |
 | `SENTINEL_RUNTIME_DIR` | Leave unset on Free. Set `/var/data` only if a persistent disk is already mounted there, or use the disk's actual mount path. |
@@ -156,7 +157,21 @@ Both providers send over HTTPS, which works with Render Free's SMTP port restric
 - **Brevo:** [Verify a sender](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email), [create an API key](https://help.brevo.com/hc/en-us/articles/209467485-Create-and-manage-your-API-keys), and set `SENTINEL_BREVO_API_KEY` and `SENTINEL_MAIL_FROM`. Brevo can use its own sending domain for a verified Gmail sender. Users receive the website link and a separate one-time code. [Disable storing email previews](https://help.brevo.com/hc/en-us/articles/4415743225746-Configure-a-custom-retention-period-for-your-transactional-logs-and-email-previews) for account emails.
 - **Resend:** [Verify your sending domain](https://resend.com/docs/dashboard/domains/introduction), leave click tracking disabled, and set `SENTINEL_RESEND_API_KEY` and `SENTINEL_MAIL_FROM`.
 
-Render Free has an ephemeral filesystem. A restart or redeploy can discard SQLite records and the model, and a fresh database needs first-admin setup again. Set the bootstrap variables again when needed. A persistent disk requires a paid service, and only files under the mount path persist. When moving an existing installation, stop its writers and back up SQLite, then put the existing `analyses.sqlite3` in the chosen runtime directory before startup. You can also copy its trusted local `isolation_forest.joblib` there. See [Render Free limitations](https://render.com/docs/free) and [persistent disk setup](https://render.com/docs/disks).
+### Persistent storage on Render Free
+
+1. Create a dedicated PostgreSQL database on [Neon Free](https://neon.com/pricing). Select **Connect** in the Neon project and copy the database URL with **Connection pooling** off.
+2. If you have an existing CyberSentinel SQLite backup, import it before the first persistent deployment. Set `SENTINEL_DATABASE_URL` privately in your local shell and run this command with the backup path.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m scripts.migrate_database --sqlite-backup "C:\path\to\analyses.sqlite3"
+   ```
+
+   The import requires an unused PostgreSQL database. It copies accounts, original CSVs, analyses, investigations, settings and audit records. It leaves the SQLite backup intact. Users will need to sign in again and request fresh email codes. Keep SQLite backups private.
+
+3. Set `SENTINEL_DATABASE_URL` in the existing Render service's **Environment** settings. Use the same stable `SENTINEL_SECRET_KEY` and email settings. Provide the first-admin variables for a fresh database before deploy.
+4. Sign in, upload a synthetic CSV and record its analysis link. After a redeploy, sign in and confirm the saved analysis and its original CSV are still available.
+
+Without a PostgreSQL URL, the app uses SQLite. Render Free clears local runtime files on idle shutdown, restart and redeploy. Save any available original CSVs before switching, and import an existing SQLite backup if you have one. If an old SQLite file has already disappeared, a redeploy cannot reconstruct its accounts or investigation records. The app can rebuild its model from the synthetic baseline at startup. PostgreSQL keeps account and analysis records independent of Render's filesystem, subject to the database provider's free-plan limits. [Render Free storage limits](https://render.com/docs/free#local-files-lost-on-redeploy) · [Neon connection guide](https://neon.com/docs/connect/connect-from-any-app).
 
 ## Run tests
 
@@ -167,3 +182,5 @@ From the project folder:
 ~~~
 
 Tests use temporary databases and models. They cover upload and CSV regression checks, settings validation and snapshots, exact rolling-window boundaries, migration of legacy records, investigation status and note persistence, analysis-scoped timelines, escaping, PDF pagination, and PDF totals against the dashboard.
+
+To exercise SQLite import and persistence on PostgreSQL, set `SENTINEL_TEST_POSTGRES_URL` to an empty PostgreSQL database on localhost before running the tests. This integration test fills that database with synthetic accounts and uploads.

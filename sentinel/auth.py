@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from flask import current_app, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import storage
+
 
 MIN_USERNAME_LENGTH = 3
 MAX_USERNAME_LENGTH = 32
@@ -95,12 +97,14 @@ def start_session(database, account_id, session_version=0):
     end_session(database)
     session["account_id"] = account_id
     session["account_version"] = session_version
+    session["database_id"] = current_app.config["DATABASE_ID"]
 
 
 def start_admin_session(database, account):
     token = secrets.token_hex(32)
     now = int(time.time())
     with database:
+        storage.begin_write(database)
         database.execute("DELETE FROM admin_sessions WHERE expires_at <= ?", (now,))
         result = database.execute("""
             INSERT INTO admin_sessions (token_hash, account_id, expires_at)

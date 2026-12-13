@@ -1,6 +1,6 @@
 """Store each analysis, its events, and individual reasons in one transaction."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
@@ -8,6 +8,8 @@ import sqlite3
 
 import pandas as pd
 
+from . import postgres
+from .config import is_postgres_url
 from .detection import MODEL_WINDOW_MINUTES, RuleSettings
 
 
@@ -149,32 +151,53 @@ ALTER TABLE accounts ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0 CHECK(loca
 DELETE FROM email_codes;
 """
 
+MIGRATIONS = (
+    SCHEMA + MIGRATION_1 + "ALTER TABLE analyses ADD COLUMN model_training_data TEXT;",
+    MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6,
+)
+
 
 def connect(path):
+    if is_postgres_url(path):
+        return postgres.Database(path)
     database = sqlite3.connect(path)
     database.row_factory = sqlite3.Row
     database.execute("PRAGMA foreign_keys = ON")
     return database
 
 
+def begin_write(database):
+    if isinstance(database, postgres.Database):
+        database.begin_write()
+    elif not database.in_transaction:
+        database.execute("BEGIN IMMEDIATE")
+
+
+@contextmanager
+def read_transaction(database):
+    with database:
+        if isinstance(database, postgres.Database):
+            database.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        else:
+            database.execute("BEGIN")
+        yield
+
+
 def initialize(path):
+    if is_postgres_url(path):
+        return postgres.initialize(path, MIGRATIONS)
     with closing(connect(path)) as database:
         # Acquire the write lock before checking the version so concurrent starts migrate once.
         with database:
-            database.execute("BEGIN IMMEDIATE")
+            begin_write(database)
             version = database.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                for statement in (SCHEMA + MIGRATION_1).split(";"):
-                    if statement.strip():
-                        database.execute(statement)
-                database.execute("ALTER TABLE analyses ADD COLUMN model_training_data TEXT")
-            migrations = (MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6)
-            for number, migration in enumerate(migrations, start=2):
+            for number, migration in enumerate(MIGRATIONS, start=1):
                 if version < number:
                     for statement in migration.split(";"):
                         if statement.strip():
                             database.execute(statement)
                     database.execute(f"PRAGMA user_version = {number}")
+    return "sqlite"
 
 
 class AdditionalAdministratorError(ValueError):
@@ -182,13 +205,18 @@ class AdditionalAdministratorError(ValueError):
 
 
 def sole_admin_enabled(database):
+    if isinstance(database, postgres.Database):
+        return database.execute("""
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = current_schema() AND tablename = 'accounts' AND indexname = 'accounts_sole_admin'
+        """).fetchone() is not None
     return database.execute("SELECT 1 FROM sqlite_schema WHERE name = 'accounts_sole_admin'").fetchone() is not None
 
 
 def set_sole_admin(database, username, previous_username, password_hash):
     """Rotate an existing account's credentials and revoke all other administrator roles."""
     with database:
-        database.execute("BEGIN IMMEDIATE")
+        begin_write(database)
         account = database.execute("SELECT id FROM accounts WHERE username = ?", (username,)).fetchone()
         if account is None:
             account = database.execute("SELECT id FROM accounts WHERE username = ?", (previous_username,)).fetchone()
@@ -220,7 +248,7 @@ def set_sole_admin(database, username, previous_username, password_hash):
 def create_account(database, username, password_hash, *, is_admin=False, update_existing=False, first_admin_only=False,
                    signup_code=None, local_only=False):
     with database:
-        database.execute("BEGIN IMMEDIATE")
+        begin_write(database)
         if signup_code is not None and not consume_email_code(database, signup_code, "signup", username):
             return None
         if first_admin_only and database.execute("SELECT 1 FROM accounts WHERE is_admin = 1 LIMIT 1").fetchone():
@@ -230,11 +258,11 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
         ).fetchone():
             raise AdditionalAdministratorError("This database allows only one administrator.")
         first_account = database.execute("SELECT 1 FROM accounts LIMIT 1").fetchone() is None
-        cursor = database.execute("""
+        created = database.execute("""
             INSERT INTO accounts (username, password_hash, is_admin, local_only) VALUES (?, ?, ?, ?)
-            ON CONFLICT (username) DO NOTHING
-        """, (username, password_hash, is_admin, local_only))
-        if cursor.rowcount == 0:
+            ON CONFLICT (username) DO NOTHING RETURNING id
+        """, (username, password_hash, int(is_admin), int(local_only))).fetchone()
+        if created is None:
             if not (is_admin and update_existing):
                 return None
             account_id = database.execute("""
@@ -245,7 +273,7 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
             database.execute("DELETE FROM admin_sessions WHERE account_id = ?", (account_id,))
             record_admin_action(database, None, "Updated administrator credentials", "Account", account_id)
             return account_id
-        account_id = cursor.lastrowid
+        account_id = created["id"]
         if signup_code is not None:
             database.execute("DELETE FROM email_codes WHERE purpose = 'signup' AND email = ?", (username,))
         if is_admin:
@@ -261,7 +289,7 @@ def create_account(database, username, password_hash, *, is_admin=False, update_
 
 def issue_email_code(database, address_digest, email, purpose, code_digest, now, expires_at):
     with database:
-        database.execute("BEGIN IMMEDIATE")
+        begin_write(database)
         database.execute("DELETE FROM email_requests WHERE requested_at <= ?", (now - 3600,))
         database.execute("DELETE FROM email_codes WHERE expires_at <= ?", (now,))
         counts = database.execute("""
@@ -296,7 +324,7 @@ def consume_email_code(database, code, purpose, email):
 
 def reset_account_password(database, email, password_hash, code):
     with database:
-        database.execute("BEGIN IMMEDIATE")
+        begin_write(database)
         if not consume_email_code(database, code, "reset", email):
             return False
         account = database.execute("""
@@ -338,8 +366,7 @@ def record_admin_action(database, actor_id, action, target_type, target_id):
 
 def record_investigation(database, analysis_id, position, status, note, *, actor_id=None):
     with database:
-        if not database.in_transaction:
-            database.execute("BEGIN IMMEDIATE")
+        begin_write(database)
         event = database.execute(f"""
             SELECT {CURRENT_STATUS} AS status FROM events e
             WHERE e.analysis_id = ? AND e.position = ? AND (e.rule_flag OR e.ml_flag)
@@ -387,10 +414,18 @@ def save_analysis(database, filename, file_bytes, events, alerts, scores, settin
             (analysis_id, filename, file_bytes, datetime.now(timezone.utc).isoformat(timespec="seconds"),
              json.dumps(asdict(settings)), model_version, model_message, model_training_data, account_id),
         )
-        database.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                             ((analysis_id, *row) for row in rows))
-        database.executemany("INSERT INTO alerts VALUES (?, ?, ?, ?, ?)",
-                             ((analysis_id, *reason) for reason in reasons))
+        event_rows = ((analysis_id, *row) for row in rows)
+        alert_rows = ((analysis_id, *reason) for reason in reasons)
+        if isinstance(database, postgres.Database):
+            database.copy_rows("events", (
+                "analysis_id", "position", "source_row", "timestamp", "epoch_seconds", "username",
+                "ip_address", "status", "rule_flag", "ml_flag", "anomaly_score",
+            ), event_rows)
+            if reasons:
+                database.copy_rows("alerts", ("analysis_id", "position", "method", "name", "reason"), alert_rows)
+        else:
+            database.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", event_rows)
+            database.executemany("INSERT INTO alerts VALUES (?, ?, ?, ?, ?)", alert_rows)
         if payload is not None:
             database.execute("INSERT INTO analysis_uploads (analysis_id, payload) VALUES (?, ?)",
                              (analysis_id, payload))
@@ -399,7 +434,7 @@ def save_analysis(database, filename, file_bytes, events, alerts, scores, settin
 
 def history(database, account_id):
     return database.execute("""
-        SELECT a.*, COUNT(e.position) AS total, SUM(e.rule_flag OR e.ml_flag) AS suspicious
+        SELECT a.*, COUNT(e.position) AS total, COUNT(CASE WHEN e.rule_flag OR e.ml_flag THEN 1 END) AS suspicious
         FROM analyses a JOIN events e ON e.analysis_id = a.id
         WHERE a.account_id = ?
         GROUP BY a.id ORDER BY a.id DESC
@@ -431,10 +466,10 @@ def dashboard_data(database, analysis_id):
     choices = (60, 300, 900, 3600, 3 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400)
     width = next((seconds for seconds in choices if span < 38 * seconds), max(1, (span + 36) // 37))
     start = totals["earliest"] // width * width
-    activity = dict(database.execute("""
-        SELECT (epoch_seconds - ?) / ? AS bucket, COUNT(*)
+    activity = {row["bucket"]: row["total"] for row in database.execute("""
+        SELECT (epoch_seconds - ?) / ? AS bucket, COUNT(*) AS total
         FROM events WHERE analysis_id = ? GROUP BY bucket
-    """, (start, width, analysis_id)))
+    """, (start, width, analysis_id))}
     timestamp_format = "%Y-%m-%d %H:%M:%S" if width % 60 else "%Y-%m-%d %H:%M"
     timeline = [
         {"label": datetime.fromtimestamp(start + bucket * width, timezone.utc).strftime(timestamp_format),
@@ -479,20 +514,29 @@ def event_query(analysis_id, detection, status="", search="", investigation="", 
 
 def fetch_events(database, where, values, limit=None, offset=0, *, newest_first=False):
     direction = "DESC" if newest_first else "ASC"
+    reason_query = """
+        SELECT json_group_array(json_object('method', method, 'name', name, 'reason', reason))
+        FROM (SELECT method, name, reason FROM alerts a
+              WHERE a.analysis_id = e.analysis_id AND a.position = e.position
+              ORDER BY method DESC, name)
+    """
+    if isinstance(database, postgres.Database):
+        reason_query = """
+            SELECT COALESCE(json_agg(json_build_object('method', method, 'name', name, 'reason', reason)
+                                     ORDER BY method DESC, name), '[]'::json)::text
+            FROM alerts a WHERE a.analysis_id = e.analysis_id AND a.position = e.position
+        """
     query = f"""
-        SELECT e.*, CASE WHEN e.rule_flag OR e.ml_flag THEN {CURRENT_STATUS} END AS investigation_status, (
-            SELECT json_group_array(json_object('method', method, 'name', name, 'reason', reason))
-            FROM (SELECT method, name, reason FROM alerts a
-                  WHERE a.analysis_id = e.analysis_id AND a.position = e.position
-                  ORDER BY method DESC, name)
-        ) AS reasons
+        SELECT e.*, CASE WHEN e.rule_flag OR e.ml_flag THEN {CURRENT_STATUS} END AS investigation_status,
+               ({reason_query}) AS reasons
         FROM events e WHERE {where} ORDER BY e.position {direction}
     """
     if limit is not None:
         query += " LIMIT ? OFFSET ?"
         values = [*values, limit, offset]
     for row in database.execute(query, values):
-        yield {**dict(row), "reasons": json.loads(row["reasons"])}
+        yield {**dict(row), "reasons": json.loads(row["reasons"]),
+               "rule_flag": int(row["rule_flag"]), "ml_flag": int(row["ml_flag"])}
 
 
 def count_events(database, where, values):

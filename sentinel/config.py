@@ -17,6 +17,20 @@ def runtime_directory():
     return Path(override).expanduser().resolve() if override else ROOT / "instance"
 
 
+def is_postgres_url(value):
+    return isinstance(value, str) and value.startswith(("postgresql://", "postgres://"))
+
+
+def database_location(runtime):
+    url = os.environ.get("SENTINEL_DATABASE_URL")
+    if url is not None:
+        url = url.strip()
+        if not is_postgres_url(url):
+            raise RuntimeError("SENTINEL_DATABASE_URL must contain a PostgreSQL connection URL.")
+        return url
+    return runtime / DATABASE_NAME
+
+
 def trusted_hosts():
     hosts = ["127.0.0.1", "localhost", "[::1]"]
     extra_hosts = os.environ.get("SENTINEL_TRUSTED_HOSTS", "").split(",")

@@ -16,7 +16,7 @@ from .auth import (
     MAX_EMAIL_LENGTH, active_admin_session, authenticate, can_use_local_account, csrf_token, end_session, start_admin_session,
     start_session, valid_csrf,
 )
-from .config import DATABASE_NAME, MODEL_NAME, runtime_directory, trusted_hosts
+from .config import MODEL_NAME, database_location, is_postgres_url, runtime_directory, trusted_hosts
 from .detection import RULE_LIMITS, RULES, RuleSettings, rule_alerts
 from .email_auth import PUBLIC_ENDPOINTS, register_email_auth
 from .ingest import InvalidCSV, MAX_BYTES, MAX_RECORDS, parse_csv
@@ -96,7 +96,7 @@ def create_app(config=None):
         SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_SECURE=on_render or os.environ.get("SENTINEL_SECURE_COOKIE") == "1",
         TRUSTED_HOSTS=trusted_hosts(),
-        DATABASE=runtime / DATABASE_NAME,
+        DATABASE=database_location(runtime),
         MODEL_PATH=runtime / MODEL_NAME,
         ALLOW_LOCAL_ACCOUNTS=False,
         PUBLIC_URL=os.environ.get("SENTINEL_PUBLIC_URL") or (f"https://{render_host}" if on_render and render_host else ""),
@@ -108,13 +108,15 @@ def create_app(config=None):
         app.config.update(config)
     if on_render:
         app.config["ALLOW_LOCAL_ACCOUNTS"] = False
-    database_path = Path(app.config["DATABASE"])
-    database_path.parent.mkdir(parents=True, exist_ok=True)
-    storage.initialize(database_path)
+    database_target = app.config["DATABASE"]
+    if not is_postgres_url(database_target):
+        database_target = Path(database_target)
+        database_target.parent.mkdir(parents=True, exist_ok=True)
+    app.config["DATABASE_ID"] = storage.initialize(database_target)
 
     def database():
         if "database" not in g:
-            g.database = storage.connect(database_path)
+            g.database = storage.connect(database_target)
         return g.database
 
     register_email_auth(app, database)
@@ -147,6 +149,8 @@ def create_app(config=None):
 
     @app.before_request
     def load_account():
+        if session.get("account_id") is not None and session.get("database_id", "sqlite") != app.config["DATABASE_ID"]:
+            session.clear()
         account_id = session.get("account_id")
         g.account = None
         g.admin_authorized = False
@@ -266,7 +270,7 @@ def create_app(config=None):
 
         uploaded = request.files.get("file")
         filename = uploaded.filename.replace("\\", "/").rsplit("/", 1)[-1] if uploaded and uploaded.filename else ""
-        if not filename.lower().endswith(".csv"):
+        if "\x00" in filename or not filename.lower().endswith(".csv"):
             return upload_page(["Choose a file with a .csv extension."], 400, submitted_settings, override)
         payload = uploaded.stream.read(MAX_BYTES + 1)
         try:
@@ -321,7 +325,7 @@ def create_app(config=None):
     @app.get("/analyses/<int:analysis_id>/investigate/<kind>")
     def entity_view(analysis_id, kind):
         analysis = get_analysis(analysis_id)
-        value = request.args.get("value", "")
+        value = request.args.get("value", "").replace("\x00", "")
         if kind not in storage.ENTITY_COLUMNS or not value or len(value) > 200:
             abort(404)
         entity = (kind, value)
@@ -343,7 +347,7 @@ def create_app(config=None):
         status = request.args.get("status", "")
         if status not in ("success", "failed"):
             status = ""
-        search = request.args.get("q", "").strip()[:200]
+        search = request.args.get("q", "").replace("\x00", "").strip()[:200]
         investigation = request.args.get("investigation", "")
         if investigation not in storage.INVESTIGATION_FILTERS:
             investigation = ""
@@ -431,8 +435,7 @@ def create_app(config=None):
     def pdf_report(analysis_id, *, download=True):
         connection = database()
         # Keep the totals and investigation statuses on the same SQLite snapshot.
-        with connection:
-            connection.execute("BEGIN")
+        with storage.read_transaction(connection):
             analysis = get_analysis(analysis_id)
             totals, _, _, _ = storage.dashboard_data(connection, analysis_id)
             where, values = storage.event_query(analysis_id, "suspicious")
