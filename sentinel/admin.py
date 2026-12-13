@@ -76,11 +76,11 @@ def register_admin(app, database, pagination, page_size):
 
     @admin.before_request
     def require_admin():
-        if g.account and not g.account["is_admin"]:
-            abort(403, description="Your account does not have administrator access.")
         if request.endpoint == "admin.login":
             return
         if not g.admin_authorized:
+            if request.endpoint != "admin.index" and g.account and not g.account["is_admin"]:
+                abort(403, description="Your account does not have administrator access.")
             return redirect(url_for("admin.login"), code=303)
         if request.method == "POST":
             if not valid_csrf():

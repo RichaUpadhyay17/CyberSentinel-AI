@@ -32,7 +32,7 @@ def test_admin_login_access_logout_and_cookie_revocation(app):
     regular = registered_client(app, "Regular")
     analysis = upload(regular).headers["Location"]
     private_paths = [
-        "/admin/", "/admin/accounts", "/admin/accounts/1", "/admin/accounts/1/role",
+        "/admin/accounts", "/admin/accounts/1", "/admin/accounts/1/role",
         "/admin/accounts/1/status", "/admin/analyses", "/admin/alerts", "/admin/reports", "/admin/audit",
         f"/admin{analysis}", f"/admin{analysis}/events", f"/admin{analysis}/alerts/1",
         f"/admin{analysis}/report/all.csv", f"/admin{analysis}/report.pdf", f"/admin{analysis}/delete",
@@ -40,6 +40,7 @@ def test_admin_login_access_logout_and_cookie_revocation(app):
     ]
     guest = app.test_client()
     assert b"Administrator login" in guest.get("/admin/login").data
+    assert guest.get("/admin/").headers["Location"] == "/admin/login"
     for path in private_paths:
         assert guest.get(path).headers["Location"] == "/admin/login"
         assert regular.get(path).status_code == 403
@@ -78,6 +79,24 @@ def test_admin_login_access_logout_and_cookie_revocation(app):
     assert guest.get("/admin/").headers["Location"] == "/admin/login"
 
 
+def test_regular_user_can_open_admin_login_and_switch_accounts(app):
+    regular = registered_client(app, "Regular")
+    admin_client(app, "Owner")
+
+    for path in ("/admin", "/admin/"):
+        response = regular.get(path, follow_redirects=True)
+        assert response.request.path == "/admin/login"
+        assert response.status_code == 200 and b"Administrator login" in response.data
+
+    assert credentials(regular, "/admin/login", "Owner", csrf_token="bad").status_code == 400
+    assert credentials(regular, "/admin/login", "Regular").status_code == 401
+    assert regular.get("/history").status_code == 200
+    assert regular.get("/admin/accounts").status_code == 403
+
+    assert credentials(regular, "/admin/login", "Owner").headers["Location"] == "/admin/"
+    assert regular.get("/admin/").status_code == 200
+
+
 def test_setup_admin_updates_in_place_and_uses_shared_login(app):
     cli = app.test_cli_runner()
     initial = "first local password"
@@ -97,7 +116,7 @@ def test_setup_admin_updates_in_place_and_uses_shared_login(app):
     analysis = upload(member).headers["Location"]
     with member.session_transaction() as member_session:
         member_id = member_session["account_id"]
-    assert member.get("/admin/").status_code == 403
+    assert member.get("/admin/accounts").status_code == 403
 
     setup("MEMBER", replacement)
     assert member.get("/history").headers["Location"] == "/login"
@@ -150,7 +169,9 @@ def test_set_sole_admin_preserves_accounts_and_revokes_sessions(app, target_exis
     assert target.get("/admin" + previous_path).status_code == 200
     assert credentials(former_admin, "/login", "OtherAdmin").headers["Location"] == "/upload"
     role_path = f"/admin/accounts/{former_admin_id}/role"
-    for path in ("/admin", "/admin/", "/admin/login", role_path, "/admin/reports", "/admin" + previous_path):
+    assert former_admin.get("/admin").headers["Location"] == "/admin/login"
+    assert former_admin.get("/admin/login").status_code == 200
+    for path in (role_path, "/admin/reports", "/admin" + previous_path):
         assert former_admin.get(path).status_code == 403
     assert former_admin.post(role_path, data={"role": "admin"}).status_code == 403
     assert target.post(role_path, data={"role": "admin", "confirm": "yes",
@@ -268,7 +289,7 @@ def test_change_roles_and_revoke_active_admin_access(app):
     assert analyst.get("/admin/").headers["Location"] == "/admin/login"
     assert credentials(analyst, "/admin/login", "Analyst").status_code == 401
     assert credentials(analyst, "/login", "Analyst").status_code == 303
-    assert analyst.get("/admin/").status_code == 403
+    assert analyst.get("/admin/accounts").status_code == 403
 
 
 def test_bootstrap_admin_and_deactivation_invalidates_all_existing_sessions(app):
@@ -291,7 +312,7 @@ def test_bootstrap_admin_and_deactivation_invalidates_all_existing_sessions(app)
     member_email = "member@example.test"
     member = email_registered_client(app, member_email, is_admin="1", is_active="0", role="admin")
     path = upload(member, filename="members-only.csv").headers["Location"]
-    assert member.get("/admin/").status_code == 403
+    assert member.get("/admin/accounts").status_code == 403
     with member.session_transaction() as state:
         member_id = state["account_id"]
     member_cookie = member.get_cookie("session").value
