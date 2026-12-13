@@ -5,6 +5,7 @@ import os
 import re
 from uuid import uuid4
 
+import certifi
 import psycopg
 from psycopg import sql
 from psycopg.pq import TransactionStatus
@@ -28,11 +29,18 @@ class Database:
     def __init__(self, location):
         options = {"connect_timeout": 10, "prepare_threshold": None}
         if os.environ.get("RENDER") == "true":
-            options.update(sslmode="verify-full", sslrootcert="system", gssencmode="disable")
+            options.update(sslmode="verify-full", sslrootcert=certifi.where(), gssencmode="disable")
         try:
             self.connection = psycopg.connect(location, autocommit=True, row_factory=row_factory, **options)
-        except psycopg.Error:
-            raise RuntimeError("Could not connect to PostgreSQL. Check the database URL and server availability.") from None
+        except psycopg.Error as error:
+            message = str(error).lower()
+            reason = next((label for term, label in (
+                ("certificate", "TLS certificate verification failed."),
+                ("password authentication failed", "The database credentials were rejected."),
+                ("timeout", "The database connection timed out."),
+                ("could not translate host", "The database hostname could not be resolved."),
+            ) if term in message), "Check the database URL and server availability.")
+            raise RuntimeError(f"Could not connect to PostgreSQL. {reason}") from None
         self.write_lock = False
 
     @property
